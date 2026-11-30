@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SCG Green Product - Data Dashboard</title>
-    <link rel="icon" type="image/png" href="GreenChoice.png">
-    <link rel="apple-touch-icon" href="GreenChoice.png">
+    <link rel="icon" type="image/png" href="GreenChoice_New.png">
+    <link rel="apple-touch-icon" href="GreenChoice_New.png">
     <!-- โหลด Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     
@@ -782,7 +782,7 @@
     <div id="login-gate" class="login-gate">
         <div class="login-gate-box">
             <div class="flex items-center justify-center gap-2 mb-4">
-                <img src="GreenChoice.png" alt="" width="36" height="36" style="width:36px;height:36px;object-fit:contain">
+                <img src="GreenChoice_New.png" alt="" width="36" height="36" style="width:36px;height:36px;object-fit:contain">
                 <h2 class="text-lg font-bold text-gray-800">SCG Green Products</h2>
             </div>
             <!-- เลือกประเภทผู้ใช้: Internal = Login ด้วยบัญชี เห็นทุกเมนู / External = ไม่ต้องมีบัญชี เห็นเฉพาะตารางหน้า Main -->
@@ -1041,7 +1041,7 @@
         <div class="lead-box">
             <button type="button" class="lead-close" id="pdoc-close" aria-label="ปิด">✕</button>
             <div class="lead-header">
-                <img src="GreenChoice.png" alt="">
+                <img src="GreenChoice_New.png" alt="">
                 <div class="lead-title" id="pdoc-title"></div>
                 <div class="pdoc-meta" id="pdoc-meta"></div>
             </div>
@@ -1063,7 +1063,7 @@
         <div class="lead-box">
             <button type="button" class="lead-close" id="lead-close" aria-label="ปิด">✕</button>
             <div class="lead-header">
-                <img src="GreenChoice.png" alt="">
+                <img src="GreenChoice_New.png" alt="">
                 <div class="lead-title" id="lead-title">ขอข้อมูลสินค้า SCG Green Products</div>
                 <div class="lead-sub">กรอกข้อมูลด้านล่าง ทีมงานจะติดต่อกลับภายใน 1–2 วันทำการ</div>
             </div>
@@ -1345,6 +1345,7 @@
         const elGateUserInput = document.getElementById('login-gate-username');
         const elGateInput = document.getElementById('login-gate-input');
         const elGateError = document.getElementById('login-gate-error');
+        const GATE_ERROR_TEXT = elGateError.textContent;
         const elGateSubmit = document.getElementById('login-gate-submit');
         const elWhoami = document.getElementById('whoami-badge');
 
@@ -1352,6 +1353,39 @@
             const target = username.trim().toLowerCase();
             return USERS_LIST.find(u => (u.username || '').toLowerCase() === target);
         }
+
+        // ---- รหัสผ่านแบบ Hash (PBKDF2-SHA256 ผ่าน Web Crypto ของเบราว์เซอร์) ----
+        // users.js เก็บเฉพาะ passwordHash รูปแบบ  pbkdf2-sha256$<จำนวนรอบ>$<salt base64>$<hash base64>
+        // สร้างค่าได้ที่หน้า Setting → "ผู้ใช้งานและสิทธิ์" → สร้าง Hash (หรือพิมพ์ await hashPassword('รหัส') ใน Console)
+        // หมายเหตุ: ช่วยไม่ให้ใครอ่านรหัสผ่านจริงจาก users.js ได้ แต่ยังไม่ใช่ระบบความปลอดภัยจริง (การเช็คอยู่ในเบราว์เซอร์)
+        const PW_HASH_ITERATIONS = 600000; // ตามคำแนะนำ OWASP สำหรับ PBKDF2-HMAC-SHA256
+        const PW_HASH_RE = /^pbkdf2-sha256\$(\d+)\$([A-Za-z0-9+/]+={0,2})\$([A-Za-z0-9+/]+={0,2})$/;
+        const pwB64 = bytes => btoa(String.fromCharCode(...bytes));
+        const pwUnB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+        function pwCryptoReady() { return !!(window.crypto && window.crypto.subtle); }
+        async function pbkdf2Bits(password, salt, iterations) {
+            const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+            return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256));
+        }
+        async function hashPassword(password, iterations = PW_HASH_ITERATIONS) {
+            const salt = crypto.getRandomValues(new Uint8Array(16));
+            return `pbkdf2-sha256$${iterations}$${pwB64(salt)}$${pwB64(await pbkdf2Bits(password, salt, iterations))}`;
+        }
+        async function verifyPassword(password, stored) {
+            const m = PW_HASH_RE.exec(String(stored || '').trim());
+            if (!m) return false;
+            const got = await pbkdf2Bits(password, pwUnB64(m[2]), +m[1]);
+            const want = pwUnB64(m[3]);
+            if (got.length !== want.length) return false;
+            let diff = 0;
+            for (let i = 0; i < got.length; i++) diff |= got[i] ^ want[i]; // เทียบแบบใช้เวลาเท่ากันทุกครั้ง
+            return diff === 0;
+        }
+        // ค่าหลอกไว้คำนวณตอนไม่พบชื่อผู้ใช้ ให้ใช้เวลาพอๆ กับกรณีพบ (ไม่บอกใบ้ว่าชื่อผู้ใช้ไหนมีอยู่)
+        const PW_DUMMY_HASH = `pbkdf2-sha256$${PW_HASH_ITERATIONS}$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`;
+        // users.js รุ่นเก่าที่ยังมี password แบบข้อความ → ไม่รับแล้ว แจ้งใน Console ให้เปลี่ยนเป็น passwordHash
+        USERS_LIST.filter(u => u.password !== undefined).forEach(u =>
+            console.warn(`users.js: ผู้ใช้ "${u.username}" ยังเก็บรหัสผ่านแบบข้อความ (password) — ไม่รับแล้ว ให้เปลี่ยนเป็น passwordHash`));
 
         function showWhoami(username, role) {
             if (!elWhoami) return;
@@ -1414,18 +1448,39 @@
             unlockGate('', 'external', 'external');
         });
 
-        function tryUnlock() {
+        let gateChecking = false;
+        async function tryUnlock() {
+            if (gateChecking) return;
             const enteredUser = elGateUserInput.value;
             const enteredPass = elGateInput.value;
             const user = findUser(enteredUser);
-
-            if (user && enteredPass === user.password) {
-                saveGateSession(user.username, user.role || '', 'internal');
-                unlockGate(user.name || user.username, user.role, 'internal');
-            } else {
+            const fail = (msg) => {
+                elGateError.textContent = msg || GATE_ERROR_TEXT;
                 elGateError.classList.remove('hidden');
                 elGateInput.classList.add('shake');
                 setTimeout(() => elGateInput.classList.remove('shake'), 350);
+            };
+            if (!pwCryptoReady()) { fail('เบราว์เซอร์นี้ตรวจรหัสผ่านไม่ได้ (ต้องเปิดผ่าน https)'); return; }
+
+            gateChecking = true;
+            const btnText = elGateSubmit.textContent;
+            elGateSubmit.disabled = true;
+            elGateSubmit.textContent = 'กำลังตรวจสอบ…';
+            let ok = false;
+            try {
+                ok = await verifyPassword(enteredPass, user && user.passwordHash ? user.passwordHash : PW_DUMMY_HASH) && !!(user && user.passwordHash);
+            } catch (e) {
+                console.error('ตรวจรหัสผ่านไม่สำเร็จ', e);
+            } finally {
+                gateChecking = false;
+                elGateSubmit.disabled = false;
+                elGateSubmit.textContent = btnText;
+            }
+            if (ok) {
+                saveGateSession(user.username, user.role || '', 'internal');
+                unlockGate(user.name || user.username, user.role, 'internal');
+            } else {
+                fail();
             }
         }
 
@@ -3599,17 +3654,21 @@
             }
         }
 
+        // กดปุ่มคัดลอก (copyBtn) → คัดลอก + เปลี่ยนไอคอนเป็น ✓ ชั่วครู่ (ใช้ทั้ง Health Check และหน้า Setting)
+        function handleCopyClick(cp) {
+            const title = cp.title;
+            copyText(cp.dataset.copy).then(ok => {
+                cp.innerHTML = ok ? COPIED_ICON : COPY_ICON;
+                cp.classList.toggle('copied', ok);
+                cp.title = ok ? 'คัดลอกแล้ว' : 'คัดลอกไม่สำเร็จ';
+                setTimeout(() => { cp.innerHTML = COPY_ICON; cp.classList.remove('copied'); cp.title = title; }, 1500);
+            });
+        }
         elHcBody.addEventListener('click', (e) => {
             const cp = e.target.closest('[data-copy]');
             if (cp) {
                 e.stopPropagation();
-                const title = cp.title;
-                copyText(cp.dataset.copy).then(ok => {
-                    cp.innerHTML = ok ? COPIED_ICON : COPY_ICON;
-                    cp.classList.toggle('copied', ok);
-                    cp.title = ok ? 'คัดลอกแล้ว' : 'คัดลอกไม่สำเร็จ';
-                    setTimeout(() => { cp.innerHTML = COPY_ICON; cp.classList.remove('copied'); cp.title = title; }, 1500);
-                });
+                handleCopyClick(cp);
                 return;
             }
             // กำลังลากเลือกข้อความในแถว → ไม่พาไปหน้า Document (ให้ Ctrl+C ได้ตามปกติ)
@@ -3817,12 +3876,20 @@
                 </tr>`;
             }).join('');
 
-            const userRows = USERS_LIST.map(u => `<tr>
+            const userRows = USERS_LIST.map(u => {
+                const h = String(u.passwordHash || '');
+                const hashCell = PW_HASH_RE.test(h)
+                    ? `<span class="mono" title="${escAttr(h)}">${escAttr(h.split('$').slice(0, 2).join('$'))}$…</span> <span style="color:#15803d">✓</span>`
+                    : u.password !== undefined
+                        ? '<span style="color:#b91c1c">ยังเป็นรหัสผ่านแบบข้อความ — Login ไม่ได้ ให้เปลี่ยนเป็น passwordHash</span>'
+                        : '<span style="color:#b91c1c">ไม่มี passwordHash หรือรูปแบบไม่ถูกต้อง</span>';
+                return `<tr>
                     <td><b>${escAttr(u.username)}</b></td>
-                    <td style="color:#9ca3af">— (ยังไม่มีใน users.js)</td>
-                    <td style="color:#9ca3af">ยังเก็บเป็นรหัสผ่านตรงๆ ใน users.js</td>
+                    <td style="color:#9ca3af">${u.email ? escAttr(u.email) : '—'}</td>
+                    <td>${hashCell}</td>
                     <td>${escAttr(u.role || '-')}</td>
-                </tr>`).join('');
+                </tr>`;
+            }).join('');
 
             // เอกสารบังคับต่อ BU — ตาราง BU × ประเภท พร้อมสัดส่วนสินค้าที่มีอยู่แล้วในแต่ละช่อง (ช่วยตัดสินใจ)
             const cov = stCoverage();
@@ -3918,20 +3985,29 @@
                 </div>
 
                 <div class="st-card">
-                    <h2>ผู้ใช้งานและสิทธิ์ <span class="st-tag missing" style="font-size:0.68rem">โครงสร้าง — ยังไม่เปิดใช้</span></h2>
-                    <div class="desc">สิทธิ์มี Role เดียว: ทุกคนที่ Login ได้ แก้ Setting ได้ · ตารางผู้ใช้จะเก็บ 4 คอลัมน์ตามโครงสร้างด้านล่าง</div>
+                    <h2>ผู้ใช้งานและสิทธิ์</h2>
+                    <div class="desc">สิทธิ์มี Role เดียว: ทุกคนที่ Login ได้ แก้ Setting ได้ · รายชื่อผู้ใช้อยู่ในไฟล์ users.js และเก็บรหัสผ่านเป็น Hash แล้ว (Email ยังเป็นโครงสร้าง ยังไม่ได้ใช้)</div>
                     <div class="st-grid2">
                         <div><span class="st-label">โครงสร้างตาราง Users</span>
                             <table class="st-table"><thead><tr><th>คอลัมน์</th><th>ชนิด</th><th>ตัวอย่าง / กติกา</th></tr></thead><tbody>
                                 <tr><td><b>Username</b></td><td>ข้อความ</td><td>ห้ามซ้ำ ไม่สนตัวพิมพ์เล็ก-ใหญ่ เช่น <span class="mono">somchai</span></td></tr>
                                 <tr><td><b>Email</b></td><td>ข้อความ</td><td>อีเมลองค์กร ใช้ติดต่อ/รีเซ็ตรหัสผ่าน</td></tr>
-                                <tr><td><b>Password (Hash)</b></td><td>ข้อความ</td><td>เก็บเฉพาะค่า Hash + Salt ห้ามเก็บรหัสผ่านจริง เช่น <span class="mono">pbkdf2-sha256$100000$&lt;salt&gt;$&lt;hash&gt;</span></td></tr>
+                                <tr><td><b>Password (Hash)</b></td><td>ข้อความ</td><td>เก็บเฉพาะค่า Hash + Salt ห้ามเก็บรหัสผ่านจริง เช่น <span class="mono">pbkdf2-sha256$600000$&lt;salt&gt;$&lt;hash&gt;</span></td></tr>
                                 <tr><td><b>Role</b></td><td>ข้อความ</td><td>ตอนนี้มีค่าเดียว: <span class="mono">editor</span> (เผื่อแยกสิทธิ์ภายหลัง)</td></tr>
                             </tbody></table>
                         </div>
-                        <div><span class="st-label">ผู้ใช้ปัจจุบัน (จาก users.js) เมื่อจัดตามโครงสร้างใหม่</span>
+                        <div><span class="st-label">ผู้ใช้ปัจจุบัน (จาก users.js)</span>
                             <table class="st-table"><thead><tr><th>Username</th><th>Email</th><th>Password (Hash)</th><th>Role</th></tr></thead><tbody>${userRows}</tbody></table>
                             <div class="hc-note">หมายเหตุ: users.js เป็นไฟล์ที่ใครก็เปิดอ่านได้ — การเก็บ Hash ช่วยไม่ให้เห็นรหัสผ่านตรงๆ แต่ยังไม่ใช่ระบบความปลอดภัยจริง ถ้าต้องการจริงจังควรใช้ระบบ Login ฝั่ง Server (เช่น Microsoft Entra ID)</div>
+                            <span class="st-label" style="margin-top:14px">สร้าง Hash สำหรับรหัสผ่านใหม่</span>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                                <input type="password" id="st-hash-input" class="doc-input" placeholder="พิมพ์รหัสผ่านใหม่" autocomplete="new-password" style="flex:1;min-width:180px">
+                                <button type="button" id="st-hash-btn" class="btn-pill btn-pill-gray">สร้าง Hash</button>
+                            </div>
+                            <div id="st-hash-out" class="hidden" style="margin-top:8px">
+                                <div class="copy-cell"><span class="mono" id="st-hash-value" style="word-break:break-all;font-size:0.72rem"></span></div>
+                                <div class="hc-note">นำค่านี้ไปใส่ใน users.js เป็น <span class="mono">passwordHash: '…'</span> ของผู้ใช้คนนั้น แล้ว Commit ขึ้น Git — ระบบไม่ได้เก็บรหัสผ่านที่พิมพ์ไว้ที่ใด และการสร้างใหม่ทุกครั้งจะได้ค่าไม่ซ้ำกัน (Salt สุ่ม) แต่ใช้ Login ได้เหมือนกัน</div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -4037,7 +4113,25 @@
             elSettingPage.scrollTop = y;
         });
 
+        // สร้าง Hash รหัสผ่าน (การ์ด "ผู้ใช้งานและสิทธิ์") — ไม่เกี่ยวกับค่า Setting ไม่ทำให้สถานะ "ยังไม่บันทึก"
+        async function stMakeHash() {
+            const inp = document.getElementById('st-hash-input'), btn = document.getElementById('st-hash-btn');
+            if (!inp || !inp.value) { if (inp) inp.focus(); return; }
+            if (!pwCryptoReady()) { alert('เบราว์เซอร์นี้สร้าง Hash ไม่ได้ (ต้องเปิดผ่าน https)'); return; }
+            btn.disabled = true; btn.textContent = 'กำลังสร้าง…';
+            try {
+                const h = await hashPassword(inp.value);
+                inp.value = '';
+                document.getElementById('st-hash-value').innerHTML = `${escAttr(h)}${copyBtn(h, 'Hash')}`;
+                document.getElementById('st-hash-out').classList.remove('hidden');
+            } finally { btn.disabled = false; btn.textContent = 'สร้าง Hash'; }
+        }
+        elStBody.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'st-hash-input') { e.preventDefault(); stMakeHash(); } });
+
         elStBody.addEventListener('click', (e) => {
+            if (e.target.closest('#st-hash-btn')) { stMakeHash(); return; }
+            const cp = e.target.closest('[data-copy]');
+            if (cp) { handleCopyClick(cp); return; }
             const t = e.target.closest('button');
             if (!t) return;
             const ds = t.dataset;
