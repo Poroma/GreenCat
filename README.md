@@ -141,8 +141,8 @@ SCG Green Products Directory ──►  โหมด Linked Master ──►   L
 |---|---|
 | `index.html` | เว็บหลักทั้งหมด (Main, Login, ฟอร์มขอข้อมูล, Document, Health Check, Setting) |
 | `Convert/index.html` | หน้าแปลงไฟล์ + บันทึกขึ้น Drive |
-| `users.js` | รายชื่อผู้ใช้ Internal (`GATE_USERS`) |
-| `GreenChoice.png` | โลโก้ / ไอคอนแท็บ |
+| `users.js` | รายชื่อผู้ใช้ Internal (`GATE_USERS`) เก็บรหัสผ่านเป็น Hash (`passwordHash`) |
+| `GreenChoice_New.png` | โลโก้ / ไอคอนแท็บ (พื้นหลังโปร่งใส) |
 
 ไฟล์ข้อมูล Excel และโฟลเดอร์ Backup ในเครื่อง **ไม่ต้อง** Commit ขึ้น Repo
 
@@ -152,13 +152,29 @@ SCG Green Products Directory ──►  โหมด Linked Master ──►   L
 
 | ต้องการเปลี่ยน | แก้ที่ |
 |---|---|
-| เพิ่ม/ลบผู้ใช้ Internal | `users.js` → `GATE_USERS` |
+| เพิ่ม/ลบผู้ใช้ Internal หรือเปลี่ยนรหัสผ่าน | `users.js` → `GATE_USERS` (ดูหัวข้อ "เพิ่มผู้ใช้ / เปลี่ยนรหัสผ่าน") |
 | ไฟล์ Master บน Drive | `DRIVE_FILE_ID` ใน `index.html` และ `MASTER_DRIVE_FILE_ID` ใน `Convert/index.html` |
 | ไฟล์ Link Master บน Drive | `LINKED_DRIVE_FILE_ID` **ทั้งสองไฟล์** (`index.html` และ `Convert/index.html`) |
 | API Key สำหรับอ่าน Drive | `GOOGLE_API_KEY` ใน `index.html` |
 | OAuth Client สำหรับบันทึกขึ้น Drive | `GOOGLE_OAUTH_CLIENT_ID` ใน `Convert/index.html` |
 | ปลายทางฟอร์มขอข้อมูล, ลิงก์ LINE, Privacy Notice, ข้อความติดต่อ | `LEAD_FORM_CONFIG` ใน `index.html` |
 | กติกา Health Check | หน้า Setting (หรือค่าเริ่มต้น `DEFAULT_SETTINGS` ใน `index.html`) |
+
+---
+
+## เพิ่มผู้ใช้ / เปลี่ยนรหัสผ่าน
+
+รหัสผ่านใน `users.js` เก็บเป็น Hash แบบ PBKDF2-SHA256 (600,000 รอบ + Salt สุ่ม) รูปแบบ `pbkdf2-sha256$<รอบ>$<salt>$<hash>` — ไม่มีรหัสผ่านจริงอยู่ในไฟล์
+
+1. Login แบบ Internal → เมนู **Setting** → การ์ด **ผู้ใช้งานและสิทธิ์** → พิมพ์รหัสผ่านใหม่ → กด **สร้าง Hash** → กดปุ่มคัดลอก
+2. วางใน `users.js` เป็น `passwordHash: …` ของผู้ใช้คนนั้น เช่น
+   `{ username: somchai, passwordHash: pbkdf2-sha25600000$…$…, role: editor, name: สมชาย }`
+3. Commit + Merge ขึ้น GitHub
+
+- สร้างกี่ครั้งก็ได้ค่าไม่ซ้ำกัน (Salt สุ่ม) แต่ใช้ Login ด้วยรหัสเดียวกันได้ทุกค่า
+- ช่อง `password` แบบข้อความรุ่นเก่า **ระบบไม่รับแล้ว** (หน้า Setting จะขึ้นเตือนสีแดง)
+- ถ้าลืมรหัสทุกบัญชีจนเข้าหน้า Setting ไม่ได้: เปิดเว็บ → กด F12 → Console → พิมพ์ `await hashPassword(รหัสใหม่)` แล้วนำค่าที่ได้ไปใส่
+- การตรวจรหัสใช้ Web Crypto ของเบราว์เซอร์ ต้องเปิดผ่าน https (GitHub Pages) หรือไฟล์ในเครื่อง / localhost
 
 ---
 
@@ -187,7 +203,7 @@ python -m http.server 8000
 
 ## ข้อจำกัดที่ควรรู้
 
-- **Login เป็นแค่การกันหน้าฝั่ง Client** ไม่ใช่ระบบความปลอดภัยจริง: ใครเปิด `users.js` ก็เห็นรหัสผ่าน และไฟล์บน Drive เปิดได้ทุกคนที่มีลิงก์ ห้ามใส่ข้อมูลลับ
+- **Login เป็นแค่การกันหน้าฝั่ง Client** ไม่ใช่ระบบความปลอดภัยจริง: รหัสผ่านเก็บเป็น Hash แล้ว (ใครเปิด `users.js` ก็อ่านรหัสจริงไม่ได้) แต่คนที่ใช้ DevTools เป็นยังข้ามหน้า Login ได้ และไฟล์บน Drive เปิดได้ทุกคนที่มีลิงก์ ห้ามใส่ข้อมูลลับ — จะกันได้จริงต้องมี Server ตรวจสิทธิ์ก่อนส่งข้อมูล (เช่น Microsoft Entra ID)
 - **ฟอร์มขอข้อมูลยังเป็นโหมดทดสอบ** จนกว่าจะตั้ง `LEAD_FORM_CONFIG.endpoint` (แนะนำ Google Apps Script ที่บันทึกลง Google Sheet)
 - **ค่าใน Setting เก็บในเบราว์เซอร์ของแต่ละคน** (localStorage) ยังไม่แชร์ระหว่างผู้ใช้ แผนต่อไปคือเก็บเป็น `settings.json` บน Drive
-- **ตารางผู้ใช้ (Username, Email, Password Hash, Role)** ในหน้า Setting เป็นโครงสร้างที่วางไว้ ยังไม่ได้ใช้ Login จริง
+- **ช่อง Email ในตารางผู้ใช้** (หน้า Setting) ยังเป็นโครงสร้างที่วางไว้ ยังไม่ได้ใช้งาน
