@@ -1002,9 +1002,13 @@
                     <button type="button" role="tab" data-doc-view="matrix">Matrix ความครบถ้วน</button>
                     <button type="button" role="tab" data-doc-view="list">รายการ + วันหมดอายุ</button>
                 </div>
-                <button type="button" id="doc-export" class="btn-pill btn-pill-gray" title="ส่งออกเอกสารตามตัวกรองปัจจุบันเป็นไฟล์ Excel (รายการเอกสาร + Matrix ความครบถ้วน + สรุปตามสินค้า)">
+                <button type="button" id="doc-export" class="btn-pill btn-pill-gray" title="ส่งออก Link Master ล่าสุด (รวมกับ Master แล้ว) เป็นไฟล์ Excel — แก้ Link / สถานะ แล้วอัปโหลดกลับที่หน้า Convert โหมด Link Master">
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
                     Export
+                </button>
+                <button type="button" id="doc-export-admin" class="btn-pill btn-pill-gray hidden" title="Export Admin: Link Master + อ่านก่อน + สรุปตาม BU + Doc Type Mapping (ข้อความ Document ที่ยังไม่มีประเภท) + ต้องตรวจสอบ">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                    <span class="btn-text">Export Admin</span>
                 </button>
                 <button type="button" id="doc-load-local" class="btn-pill btn-pill-gray" title="เปิดไฟล์ Linked Master / Product Mapping จากเครื่องเพื่อดูตัวอย่างกับข้อมูลจริง (อ่านในเบราว์เซอร์เท่านั้น ไม่ได้อัปโหลดไปไหน)">
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
@@ -1175,6 +1179,8 @@
     </div>
 
     <script src="users.js"></script>
+    <!-- กติการวม Master × Link Master (ใช้ร่วมกับหน้า Convert) -->
+    <script src="linkmaster.js"></script>
 
     <script>
         // โครงสร้างข้อมูลสำหรับตาราง (เหมือนในรูปเป๊ะๆ)
@@ -1395,21 +1401,29 @@
         //   ไม่เห็นหน้า Setting · null = ไม่จำกัด (เห็นทุก BU)
         // หมายเหตุ: กรองในเบราว์เซอร์เท่านั้น — ไฟล์บน Drive ยังเปิดได้ด้วยลิงก์ ไม่ใช่การป้องกันจริง
         let gateDocScope = null;
+        let gateIsAdmin = false; // role: 'admin' ใน users.js → เห็นปุ่ม Export Admin
+        // แถวดิบของ Master.xlsx (ทั้งไฟล์ ก่อนกรอง BU) + รายการเอกสารที่ต้องมีที่คำนวณจากแถวนั้น (ดู docsFromLinkMaster)
+        let masterRawRows = null, lmRequiredCache = null, masterModifiedTime = null;
         function setDocScope(username) {
             const u = username ? USERS_LIST.find(x => (x.username || '').toLowerCase() === String(username).trim().toLowerCase()) : null;
             const list = u && u.bu ? [].concat(u.bu).map(s => String(s).trim().toUpperCase()).filter(Boolean) : [];
             gateDocScope = list.length ? list : null;
+            gateIsAdmin = !!(u && String(u.role || '').toLowerCase() === 'admin');
+            document.getElementById('doc-export-admin').classList.toggle('hidden', !gateIsAdmin);
             document.querySelectorAll('.nav-menu-item[data-page="setting"]').forEach(el => el.classList.toggle('page-hidden', !!gateDocScope));
         }
         const inDocScope = bu => !gateDocScope || gateDocScope.includes(String(bu || '').trim().toUpperCase());
         // เก็บเอกสารทั้งไฟล์ไว้ที่ docState.allDocs (ใช้จับคู่ชื่อ) แล้วกรองตามสิทธิ์ลง docState.docs
         function setAllDocs(all) {
             docState.lmMeta = all.meta || null; // สรุปแถวของ Link Master รูปแบบใหม่ (Active / Inactive / ยังไม่มีไฟล์)
+            docState.lm = all.lm || null;       // ผลรวม Master × Link Master (แถวที่ใช้จริง) — null = ไฟล์รูปแบบเดิม
+            docState.lmRows = all.lmRows || null;
             docState.allDocs = all;
             docState.docs = scopeDocs(all);
         }
         function scopeDocs(all) {
             if (!gateDocScope) return all;
+            if (all.lm) return all.filter(d => inDocScope(d.bu)); // BU มาจาก Master แล้ว — กรองตรงๆ ได้เลย
             if (!masterData.length) return []; // ตาราง Main ยังไม่โหลด — จะกรองใหม่ใน refreshDocScope() หลังโหลดเสร็จ
             const keep = new Set();
             masterData.forEach(row => findProductDocs(row).products.forEach(p => keep.add(p.pkey)));
@@ -1417,8 +1431,10 @@
         }
         // ตาราง Main โหลด/เปลี่ยน → กรองเอกสารใหม่ตามสินค้าที่ผู้ใช้เห็น
         function refreshDocScope() {
-            if (!gateDocScope || !docState.loaded || !docState.allDocs) return;
-            docState.docs = scopeDocs(docState.allDocs);
+            if (!docState.loaded || !docState.allDocs) return;
+            if (docState.lmRows) setAllDocs(docsFromLinkMaster(docState.lmRows)); // Master เปลี่ยน → รวมกับ Link Master ใหม่
+            else if (!gateDocScope) return;
+            else docState.docs = scopeDocs(docState.allDocs);
             docState.focus = null;
             buildDocFilterOptions();
             onDocsChanged();
@@ -1689,6 +1705,7 @@
         }
 
         function applyMasterRows(rows, modifiedTime, state) {
+            masterModifiedTime = modifiedTime || null;
             processData(rows); // renderDashboard() ในนี้จะซ่อน loading-section เองตอนจบ
             masterTouched = false;
             pendingMaster = null;
@@ -2351,6 +2368,7 @@
 
         // 2. ประมวลผลข้อมูล (Pivot) — รองรับทั้งชื่อคอลัมน์เดิมและชื่อคอลัมน์ไฟล์ใหม่
         function processData(rawData) {
+            masterRawRows = rawData; // แถวดิบทั้งไฟล์ (ก่อนกรอง BU) — ใช้สร้างรายการเอกสารที่ต้องมีใน Link Master
             const prodMap = new Map();
             certStructure = {};
             filters.bu.clear(); filters.group.clear();
@@ -2952,50 +2970,49 @@
             return docs;
         }
 
-        // Link Master รูปแบบใหม่: 1 แถว = BU × Products × ประเภทเอกสาร (สร้างจากการติ๊ก √ ใน Product Data)
-        //   - สถานะ Inactive → ไม่นำมาใช้เลย (ติ๊กผิด / ไม่อยู่ใน Product Data แล้ว)
-        //   - Active แต่ยังไม่มีไฟล์ (ชื่อไฟล์ + URL ว่าง) = เอกสารที่ยังขาด → ไม่แสดงเป็นเอกสาร นับไว้ใน docState.lmMeta
-        //   - URL อ่านจาก Hyperlink ในช่อง URL / ชื่อไฟล์ หรือข้อความที่ขึ้นต้นด้วย http
+        // Link Master รูปแบบใหม่ (Sheet "Link Master"): อ่านแถวดิบ แล้วรวมกับ Master ทุกครั้งที่โหลด (กติกาอยู่ใน linkmaster.js)
+        //   - BU / ชื่อสินค้า ยึดตาม Master · คู่ สินค้า × ประเภท ที่ Master ติ๊กแต่ยังไม่มีแถว → นับเป็น "ยังไม่มี"
+        //   - Master ไม่ได้ติ๊กแล้ว / ไม่มีสินค้าใน Master → Inactive อัตโนมัติ (ไม่แสดง แต่ Link ยังอยู่ในไฟล์)
+        //   - เอกสารที่แสดง = แถว Active ที่มีชื่อไฟล์หรือ URL
         function parseLinkMasterV2(sheet) {
-            if (!sheet['!ref']) throw new Error('ไฟล์ว่าง ไม่พบข้อมูล');
-            const range = XLSX.utils.decode_range(sheet['!ref']);
-            const cellAt = (r, c) => c < 0 ? null : sheet[XLSX.utils.encode_cell({ r, c })];
-            const rawStr = (r, c) => { const cell = cellAt(r, c); return !cell || cell.t === 'e' || cell.v == null ? '' : String(cell.v); };
-            const str = (r, c) => rawStr(r, c).trim();
-            const link = (r, c) => { const cell = cellAt(r, c); return cell && cell.l && cell.l.Target ? String(cell.l.Target).replace(/&amp;/g, '&') : ''; };
-            const headers = [];
-            for (let c = range.s.c; c <= range.e.c; c++) headers.push(str(range.s.r, c).replace(/\s+/g, ' '));
-            const col = name => { const i = headers.indexOf(name); return i < 0 ? -1 : range.s.c + i; };
-            const C = {
-                status: col('สถานะ'), bu: col('BU'), product: col('Products'), typeCode: col('ประเภทเอกสาร'), typeFull: col('ประเภทเอกสาร (เต็ม)'),
-                sku: col('SKU Mat Code'), greenCode: col('Green Cat. Code'), nameTH: col('[TH] Display Name'), nameEN: col('[EN] Display Name'),
-                file: col('ชื่อไฟล์'), url: col('URL'), remark: col('หมายเหตุ')
-            };
-            if (C.product < 0 || C.typeCode < 0 || (C.file < 0 && C.url < 0)) {
-                throw new Error('Sheet "Link Master" ไม่มีคอลัมน์ Products / ประเภทเอกสาร / ชื่อไฟล์ — ตรวจหัวคอลัมน์แถวแรก');
-            }
-            const meta = { format: 'v2', rows: 0, active: 0, inactive: 0, missing: 0 };
+            return docsFromLinkMaster(LinkMaster.readSheet(XLSX, sheet));
+        }
+
+        function lmRequired() {
+            if (!masterRawRows || !masterRawRows.length) return null;
+            if (!lmRequiredCache || lmRequiredCache.src !== masterRawRows) lmRequiredCache = { src: masterRawRows, req: LinkMaster.buildRequired(masterRawRows) };
+            return lmRequiredCache.req;
+        }
+        // แถวดิบของ Link Master → รวมกับ Master (ถ้าโหลดแล้ว) → เอกสาร · Master ยังไม่โหลด = ใช้สถานะในไฟล์ไปก่อน แล้วรวมใหม่ใน refreshDocScope()
+        function docsFromLinkMaster(lmRows) {
+            const required = lmRequired();
+            const lm = required ? LinkMaster.merge(required, lmRows) : lmAsIs(lmRows);
+            lm.merged = !!required;
+            lm.required = required;
             const docs = [];
-            for (let r = range.s.r + 1; r <= range.e.r; r++) {
-                const product = str(r, C.product);
-                if (!product) continue;
-                meta.rows++;
-                if (/^inactive$/i.test(str(r, C.status))) { meta.inactive++; continue; }
-                meta.active++;
-                const urlText = str(r, C.url);
-                const url = link(r, C.url) || (/^https?:\/\//i.test(urlText) ? urlText : '') || link(r, C.file);
-                const file = str(r, C.file);
-                if (!file && !url) { meta.missing++; continue; }
+            lm.rows.forEach(r => {
+                if (r.status !== 'Active' || !LinkMaster.hasFile(r)) return;
+                const raw = r.raw || {};
                 docs.push(makeDoc({
-                    typeCode: str(r, C.typeCode), typeFull: str(r, C.typeFull), bu: str(r, C.bu), group: product,
-                    sku: str(r, C.sku), greenCode: str(r, C.greenCode), nameTH: str(r, C.nameTH), nameEN: str(r, C.nameEN),
-                    remark: str(r, C.remark), docName: file || url, url,
-                    row: r + 1,
-                    raw: { docName: rawStr(r, C.file) || url, group: rawStr(r, C.product), nameTH: rawStr(r, C.nameTH) }
+                    typeCode: r.type, typeFull: r.typeFull, bu: r.bu, group: r.product,
+                    sku: r.sku, greenCode: r.greenCode, nameTH: r.nameTH, nameEN: r.nameEN,
+                    remark: r.remark, docName: r.file || r.url, url: r.url, row: r.excelRow,
+                    raw: { docName: raw.rawFile || r.url || '', group: raw.rawProduct || r.product, nameTH: raw.rawNameTH || r.nameTH || '' }
                 }));
-            }
-            docs.meta = meta;
+            });
+            const s = lm.stats;
+            docs.meta = { format: 'v2', merged: lm.merged, rows: s.rows, active: s.active, inactive: s.inactive, missing: s.missing };
+            docs.lm = lm;
+            docs.lmRows = lmRows;
             return docs;
+        }
+        function lmAsIs(lmRows) {
+            const rows = lmRows.filter(r => r.product && r.type).map(r => ({
+                ...r, status: /^inactive$/i.test(r.status) ? 'Inactive' : 'Active', typeFull: LinkMaster.TYPE_FULL[r.type] || r.typeFull || r.type,
+                source: '', inPD: '', auto: LinkMaster.isAutoReason(r.reason), key: `${r.bu}|${r.product}|${r.type}`, raw: r
+            }));
+            const active = rows.filter(r => r.status === 'Active');
+            return { rows, stats: { rows: rows.length, active: active.length, inactive: rows.length - active.length, missing: active.filter(r => !LinkMaster.hasFile(r)).length } };
         }
 
         // ข้อมูลตัวอย่าง (ชื่อสินค้าสมมติ ไม่มีลิงก์จริง) — วันหมดอายุคำนวณจากวันนี้ ให้เห็นครบทุกสถานะ
@@ -3040,6 +3057,7 @@
                         if (cached) {
                             try {
                                 setAllDocs(parseLinkedMasterBuffer(cached.buffer));
+                                docState.linkTime = cached.modifiedTime;
                                 docState.source = { kind: 'live', label: linkedSourceLabel(cached.modifiedTime) };
                                 checkLinkedUpdate(key, cached.modifiedTime);
                             } catch (e) { cached = null; }
@@ -3050,6 +3068,7 @@
                                 driveModifiedTime(LINKED_DRIVE_FILE_ID).catch(() => null)
                             ]);
                             setAllDocs(parseLinkedMasterBuffer(buffer));
+                            docState.linkTime = modifiedTime;
                             docState.source = { kind: 'live', label: linkedSourceLabel(modifiedTime) };
                             if (modifiedTime) cacheSet(key, { modifiedTime, fetchedAt: Date.now(), buffer });
                         }
@@ -3083,6 +3102,7 @@
                 await cacheSet(key, { modifiedTime, fetchedAt: Date.now(), buffer });
                 if (docState.loading) return; // มีการโหลดใหม่ซ้อน (เช่นกดรีเฟรช) — ใช้ผลจากตัวนั้นแทน
                 setAllDocs(docs);
+                docState.linkTime = modifiedTime;
                 docState.source = { kind: 'live', label: linkedSourceLabel(modifiedTime) };
                 buildDocFilterOptions();
                 onDocsChanged();
@@ -3157,7 +3177,7 @@
             const s = docState.source;
             elDocSource.className = `doc-source ${s.kind}`;
             const lm = docState.lmMeta;
-            const lmText = lm && !gateDocScope ? ` · Active ${lm.active.toLocaleString()} แถว (มีไฟล์ ${(lm.active - lm.missing).toLocaleString()} · ยังไม่มี ${lm.missing.toLocaleString()}) · Inactive ${lm.inactive.toLocaleString()}` : '';
+            const lmText = lm && !gateDocScope ? `${lm.merged ? ' · รวมกับ Master แล้ว' : ' · ยังไม่ได้รวมกับ Master'} · Active ${lm.active.toLocaleString()} แถว (มีไฟล์ ${(lm.active - lm.missing).toLocaleString()} · ยังไม่มี ${lm.missing.toLocaleString()}) · Inactive ${lm.inactive.toLocaleString()}` : '';
             elDocSource.textContent = (gateDocScope ? `${s.label} · ${docScopeLabel()}` : s.label) + lmText;
             document.querySelectorAll('[data-doc-view]').forEach(b => {
                 const on = b.dataset.docView === docState.view;
@@ -3343,7 +3363,27 @@
             const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
             XLSX.writeFile(wb, `Documents_${stamp}.xlsx`);
         }
-        document.getElementById('doc-export').addEventListener('click', exportDocuments);
+        // โหมด Link Master: Export = Sheet "Link Master" (ผลรวมกับ Master ล่าสุด — ผู้ใช้ที่จำกัด BU ได้เฉพาะ BU ตัวเอง)
+        //   แก้ Link / สถานะในไฟล์นี้ แล้วอัปโหลดที่หน้า Convert โหมด Link Master ได้เลย
+        //   Export Admin (role admin) = + อ่านก่อน / สรุปตาม BU / Doc Type Mapping / ต้องตรวจสอบ
+        function exportLinkMaster(admin) {
+            const lm = docState.lm;
+            const rows = lm.rows.filter(r => admin || inDocScope(r.bu));
+            if (!rows.length) { alert('ไม่มีข้อมูล Link Master'); return; }
+            const wb = LinkMaster.buildWorkbook(XLSX, rows, {
+                admin, required: lm.required, soonDays: docSoonDays(),
+                meta: { masterTime: masterModifiedTime, linkTime: docState.linkTime }
+            });
+            const d = new Date();
+            const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+            XLSX.writeFile(wb, `Link Master${admin ? ' (Admin)' : ''}_${stamp}.xlsx`, { compression: true });
+        }
+        document.getElementById('doc-export').addEventListener('click', () => docState.lm ? exportLinkMaster(false) : exportDocuments());
+        document.getElementById('doc-export-admin').addEventListener('click', () => {
+            if (!gateIsAdmin) return;
+            if (!docState.lm) { alert('Export Admin ใช้ได้กับไฟล์ Link Master รูปแบบใหม่เท่านั้น'); return; }
+            exportLinkMaster(true);
+        });
         document.getElementById('doc-load-local').addEventListener('click', () => elDocFileInput.click());
         elDocFileInput.addEventListener('change', (e) => {
             const file = e.target.files[0];
@@ -3481,7 +3521,7 @@
                         add('fmt_prefix_type', d, `ชื่อไฟล์ขึ้นต้น "${prefix}" (= ${pt}) แต่คอลัมน์ประเภทเป็น ${d.rawTypeCode}`);
                     }
                     const fb = r.parts.bu;
-                    if (fb !== undefined && ciIncludes(s.allowed.bus, fb) && d.bu && fb.toLowerCase() !== d.bu.toLowerCase()) {
+                    if (!lmMode() && fb !== undefined && ciIncludes(s.allowed.bus, fb) && d.bu && fb.toLowerCase() !== d.bu.toLowerCase()) {
                         add('fmt_bu_mismatch', d, `ชื่อไฟล์ระบุ ${fb} แต่คอลัมน์ BU เป็น ${d.bu}`);
                     }
                 }
@@ -3490,7 +3530,8 @@
                     .filter(([k]) => raw[k] && raw[k] !== raw[k].trim()).map(([, l]) => l);
                 if (spaced.length) add('fmt_spaces', d, `ที่คอลัมน์ ${spaced.join(', ')}`);
                 if (d.rawTypeCode && !ciIncludes(s.allowed.types, d.rawTypeCode)) add('fmt_unknown_type', d, `"${d.rawTypeCode}"`);
-                if (d.bu && d.bu !== '-' && !ciIncludes(s.allowed.bus, d.bu)) add('fmt_unknown_bu', d, `"${d.bu}"`);
+                // โหมด Link Master: BU มาจาก Master (ชื่อแบรนด์) ไม่ใช่รหัส BU ในหน้า Setting → ไม่ตรวจ
+                if (!lmMode() && d.bu && d.bu !== '-' && !ciIncludes(s.allowed.bus, d.bu)) add('fmt_unknown_bu', d, `"${d.bu}"`);
 
                 // ลิงก์ (ตรวจได้แค่รูปแบบ — เว็บนี้เปิดดูไม่ได้ว่าไฟล์บน SharePoint ยังอยู่จริงไหม เพราะต้อง Login SCG)
                 if (!d.url) {
@@ -3507,7 +3548,7 @@
             // เอกสารบังคับต่อ BU — 1 ปัญหาต่อ 1 สินค้า × 1 ประเภทที่ขาด
             productCompleteness(docs, s).forEach(pc => {
                 pc.missing.forEach(t => addProduct('doc_missing', pc.p, t, pc.expired.includes(t)
-                    ? `มีเอกสาร ${t} แต่หมดอายุแล้วทั้งหมด` : `ยังไม่มีเอกสาร ${t} (บังคับสำหรับ BU ${pc.p.bu})`));
+                    ? `มีเอกสาร ${t} แต่หมดอายุแล้วทั้งหมด` : `ยังไม่มีเอกสาร ${t} (${lmMode() ? 'Master ติ๊กไว้' : `บังคับสำหรับ BU ${pc.p.bu}`})`));
             });
 
             // ความสดของข้อมูล (ระดับไฟล์ ไม่ผูกกับเอกสาร)
@@ -3521,8 +3562,41 @@
 
         // ความครบของเอกสารรายสินค้า เทียบกับ "เอกสารบังคับต่อ BU" ในหน้า Setting
         // คืนเฉพาะสินค้าที่ BU มีเอกสารบังคับ: { p, required, have, expired, missing }
+        // โหมด Link Master (รวมกับ Master แล้ว): เอกสารที่ต้องมี = ประเภทที่ Master ติ๊กให้สินค้านั้น (แถว Active)
+        // แทน "เอกสารบังคับต่อ BU" ในหน้า Setting · นับสินค้าที่ยังไม่มีเอกสารเลยด้วย
+        function lmMode() { return !!(docState.lm && docState.lm.merged); }
+        // สินค้าทุกตัวที่มีแถว Active (scoped = เฉพาะ BU ที่ผู้ใช้เห็น) + เอกสารของสินค้านั้น
+        function lmProducts(scoped) {
+            const groups = new Map(groupDocsByProduct(scoped ? docState.docs : docState.allDocs).map(p => [p.pkey, p]));
+            const out = new Map();
+            docState.lm.rows.forEach(r => {
+                if (r.status !== 'Active' || (scoped && !inDocScope(r.bu))) return;
+                const pkey = `${r.bu || '-'}||${r.product}`;
+                if (!out.has(pkey)) out.set(pkey, { p: groups.get(pkey) || { pkey, bu: r.bu || '-', group: r.product, names: new Set(), skus: new Set(), docs: [] }, required: [] });
+                const e = out.get(pkey);
+                if (!e.required.includes(r.type)) e.required.push(r.type);
+            });
+            return [...out.values()].sort((a, b) => a.p.bu.localeCompare(b.p.bu) || a.p.group.localeCompare(b.p.group, ['th', 'en']));
+        }
+        function completenessOf(p, required, comp) {
+            const have = [], expired = [], missing = [];
+            required.forEach(t => {
+                const list = p.docs.filter(d => d.typeCode.toLowerCase() === t.toLowerCase());
+                const allExpired = list.length > 0 && list.every(d => d.status === 'expired');
+                if (!list.length) missing.push(t);
+                else if (allExpired && comp.expiredCountsAsMissing) { expired.push(t); missing.push(t); }
+                else have.push(t);
+            });
+            return { p, required, have, expired, missing };
+        }
         function productCompleteness(docs, s) {
             const comp = s.completeness || {};
+            if (lmMode()) {
+                const all = lmProducts(true).map(e => completenessOf(e.p, e.required, comp));
+                if (docs === docState.docs) return all;
+                const keys = new Set(docs.map(d => d.pkey));
+                return all.filter(pc => keys.has(pc.p.pkey));
+            }
             const reqMap = comp.requiredDocs || {};
             return groupDocsByProduct(docs).map(p => {
                 const buKey = Object.keys(reqMap).find(k => k.toLowerCase() === String(p.bu).toLowerCase());
@@ -3541,7 +3615,7 @@
 
         // คะแนนต่อหมวด = 100 × (1 − ผลรวมโทษ / จำนวนเอกสาร) — แต่ละเอกสารโดนหักตามปัญหาที่รุนแรงที่สุดในหมวดนั้น
         // หมวดความครบถ้วน = เฉลี่ยของ (ช่องบังคับในแถวเอกสาร) กับ (สัดส่วนเอกสารบังคับที่สินค้ามีครบ)
-        function hcCategoryScores(docs, issues, meta) {
+        function hcCategoryScores(docs, issues, meta, pcsIn) {
             const scores = {};
             HC_CATEGORIES.filter(c => !c.pending && c.id !== 'freshness').forEach(c => {
                 if (!docs.length) { scores[c.id] = null; return; }
@@ -3553,11 +3627,12 @@
                 let penalty = 0; worst.forEach(w => { penalty += w; });
                 scores[c.id] = Math.round(100 * (1 - penalty / docs.length));
             });
-            if (scores.completeness !== null && appSettings.rules.doc_missing.on) {
-                const pcs = productCompleteness(docs, appSettings);
+            if (appSettings.rules.doc_missing.on) {
+                const pcs = pcsIn || productCompleteness(docs, appSettings);
                 const slots = pcs.reduce((a, pc) => a + pc.required.length, 0);
                 const ok = pcs.reduce((a, pc) => a + pc.required.length - pc.missing.length, 0);
-                if (slots) scores.completeness = Math.round((scores.completeness + 100 * ok / slots) / 2);
+                // BU ที่ยังไม่มีเอกสารเลย (โหมด Link Master) → คะแนนความครบ = สัดส่วนเอกสารที่มีอย่างเดียว
+                if (slots) scores.completeness = scores.completeness === null ? Math.round(100 * ok / slots) : Math.round((scores.completeness + 100 * ok / slots) / 2);
             }
             if (meta) {
                 const files = meta.filter(f => !f.error);
@@ -3575,15 +3650,15 @@
             const docs = docState.docs;
             hcState.completeness = appSettings.rules.doc_missing.on ? productCompleteness(docs, appSettings) : [];
             hcState.issues = runHealthChecks(docs, appSettings, hcState.meta);
-            hcState.catScores = hcCategoryScores(docs, hcState.issues, hcState.meta);
+            hcState.catScores = hcCategoryScores(docs, hcState.issues, hcState.meta, hcState.completeness);
             hcState.overall = hcOverall(hcState.catScores);
             // ตารางคะแนนแยก BU (ไม่รวมความสดของไฟล์ ซึ่งเป็นระดับไฟล์)
-            const bus = [...new Set(docs.map(d => d.bu))].sort((a, b) => a.localeCompare(b));
+            const bus = [...new Set([...docs.map(d => d.bu), ...hcState.completeness.map(pc => pc.p.bu)])].sort((a, b) => a.localeCompare(b));
             hcState.buRows = bus.map(bu => {
                 const bDocs = docs.filter(d => d.bu === bu);
                 const bIssues = hcState.issues.filter(i => i.scope !== 'file' && i.bu === bu);
-                const sc = hcCategoryScores(bDocs, bIssues, null);
                 const pcs = hcState.completeness.filter(pc => pc.p.bu === bu);
+                const sc = hcCategoryScores(bDocs, bIssues, null, pcs);
                 return {
                     bu, docs: bDocs.length, score: hcOverall(sc), scores: sc,
                     products: groupDocsByProduct(bDocs).length,
@@ -3734,7 +3809,7 @@
             const cat = elHcCat.value;
             if (cat && cat !== 'completeness') return '';
             const all = hcState.completeness;
-            if (!all.length) return '<div class="hc-pending-box">ยังไม่ได้ตั้ง "เอกสารบังคับต่อ BU" ในหน้า Setting</div>';
+            if (!all.length) return `<div class="hc-pending-box">${lmMode() ? 'Master ยังไม่ได้ติ๊กเอกสารให้สินค้าใดเลย' : 'ยังไม่ได้ตั้ง "เอกสารบังคับต่อ BU" ในหน้า Setting'}</div>`;
             const bu = elHcBu.value, q = elHcSearch.value.trim().toLowerCase(), mt = hcState.missType;
             const scope = all.filter(pc => (!bu || pc.p.bu === bu) &&
                 (!q || [pc.p.group, ...pc.p.names, ...pc.p.skus].some(x => x && x.toLowerCase().includes(q))));
@@ -3776,10 +3851,10 @@
                     </tr></thead><tbody>${rows}</tbody></table></div>${more}`
                 : '<div class="doc-empty">ทุกสินค้าตามตัวกรองมีเอกสารบังคับครบ 🎉</div>';
             return `<div class="hc-section-title">สินค้าที่เอกสารยังไม่ครบ
-                    <span class="sub">ครบ <b class="${hcScoreClass(pct)}">${complete}/${scope.length}</b> สินค้า (${pct}%) · ยังไม่ครบ ${scope.length - complete} สินค้า · เทียบกับ "เอกสารบังคับต่อ BU" ในหน้า Setting${appSettings.completeness.expiredCountsAsMissing ? ' · เอกสารหมดอายุนับเป็นขาด' : ''}</span></div>
+                    <span class="sub">ครบ <b class="${hcScoreClass(pct)}">${complete}/${scope.length}</b> สินค้า (${pct}%) · ยังไม่ครบ ${scope.length - complete} สินค้า · ${lmMode() ? 'เทียบกับเอกสารที่ Master ติ๊กไว้ (Link Master แถว Active)' : 'เทียบกับ "เอกสารบังคับต่อ BU" ในหน้า Setting'}${appSettings.completeness.expiredCountsAsMissing ? ' · เอกสารหมดอายุนับเป็นขาด' : ''}</span></div>
                 <div class="hc-rules">${typeChips}</div>
                 ${table}
-                <div class="hc-note">นับเฉพาะสินค้าที่มีอยู่ใน Link Master แล้ว — สินค้าที่อยู่ในหน้า Main แต่ไม่มีเอกสารเลย จะตรวจได้หลังตกลงรหัสจับคู่สินค้า</div>`;
+                <div class="hc-note">${lmMode() ? 'นับทุกสินค้าที่ Master ติ๊กเอกสารไว้ รวมสินค้าที่ยังไม่มีเอกสารเลย · ไม่ต้องใช้เอกสารไหน ให้ตั้งแถวนั้นเป็น Inactive ใน Link Master (อัปโหลดผ่านหน้า Convert)' : 'นับเฉพาะสินค้าที่มีอยู่ใน Link Master แล้ว — สินค้าที่อยู่ในหน้า Main แต่ไม่มีเอกสารเลย จะตรวจได้หลังตกลงรหัสจับคู่สินค้า'}</div>`;
         }
 
         // เปิดสินค้าในหน้า Document (การ์ดสินค้า ค้นหาด้วยชื่อสินค้า + BU)
@@ -4122,6 +4197,7 @@
             }).join('');
             const reqCard = `<div class="st-card">
                     <h2>เอกสารบังคับต่อ BU</h2>
+                    ${lmMode() ? '<div class="desc" style="color:#b45309"><b>ตอนนี้ไม่ได้ใช้ตารางนี้:</b> Link Master รวมกับ Master แล้ว — เอกสารที่ต้องมีของแต่ละสินค้ามาจากการติ๊กใน Master (Mapped = Yes) แทน</div>' : ''}
                     <div class="desc">ติ๊กประเภทเอกสารที่สินค้าทุกตัวใน BU นั้น "ต้องมี" — ใช้ตรวจส่วน "สินค้าที่เอกสารยังไม่ครบ" ในหน้า Health Check · ตัวเลขใต้ช่อง = สินค้าที่มีเอกสารประเภทนั้นแล้ว / สินค้าทั้งหมดของ BU</div>
                     <div class="st-scroll" style="max-height:none"><table class="st-table"><thead>${reqHead}</thead><tbody>${reqBody}</tbody></table></div>
                     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:8px">
@@ -4672,7 +4748,9 @@
         function pdocBuildIndex() {
             const src = docState.allDocs || docState.docs; // จับคู่กับเอกสารทั้งไฟล์ (สิทธิ์กรองที่ scopeDocs แล้ว)
             if (pdocIndexFor === src) return pdocIndex;
-            pdocIndex = groupDocsByProduct(src).map(p => {
+            // โหมด Link Master: รวมสินค้าที่ Master ติ๊กแต่ยังไม่มีไฟล์ด้วย (Pop-up จะเห็นว่าขาดอะไร)
+            const prods = lmMode() ? lmProducts(false).map(e => e.p) : groupDocsByProduct(src);
+            pdocIndex = prods.map(p => {
                 const names = [p.group, ...p.names];
                 return { p, exact: new Set(names.map(pdocNorm)), loose: new Set(names.map(pdocNoParen)), tokens: names.map(pdocTokens) };
             });
@@ -4704,6 +4782,15 @@
 
         // เอกสารบังคับของ BU (ตามหน้า Setting) — มีแล้ว / หมดอายุ / ขาด
         function pdocRequiredLine(p) {
+            if (lmMode()) {
+                const e = lmProducts(false).find(x => x.p.pkey === p.pkey);
+                if (!e) return '';
+                const pc = completenessOf(e.p, e.required, appSettings.completeness || {});
+                const chips = pc.required.map(t => pc.expired.includes(t) ? `<span class="hc-need exp">${docTypeBadge(t)} หมดอายุ</span>`
+                    : pc.missing.includes(t) ? `<span class="hc-need miss">${docTypeBadge(t)} ขาด</span>`
+                    : `<span class="hc-need ok">${docTypeBadge(t)} ✓</span>`).join('');
+                return `<div class="pdoc-need"><span>เอกสารที่ Master ติ๊กไว้:</span>${chips}</div>`;
+            }
             const pc = productCompleteness(p.docs, appSettings)[0];
             if (!pc) return '';
             const chips = pc.required.map(t => pc.expired.includes(t) ? `<span class="hc-need exp">${docTypeBadge(t)} หมดอายุ</span>`
@@ -4722,7 +4809,7 @@
             const head = single ? '' : `<div class="pdoc-prod-head"><div class="t">${escAttr(pdocCleanName(row.name))}<small>${[row.bu, row.cat].filter(Boolean).map(escAttr).join(' · ')}</small></div>${goto}</div>`;
             const note = approx ? `<div class="pdoc-note info">จับคู่โดยประมาณกับ: ${products.map(p => `<b>${escAttr(p.group)}</b> (${escAttr(p.bu)})`).join(', ')} — ชื่อในไฟล์ Link Master ไม่ตรงกับตารางทุกตัวอักษร</div>` : '';
             const content = products.length
-                ? products.map(p => `${products.length > 1 ? `<div class="lead-section">${escAttr(p.group)} <span class="doc-bu">${escAttr(p.bu)}</span></div>` : ''}${pdocRequiredLine(p)}<div class="pdoc-list">${pdocSortDocs(p.docs).map(pdocDocRow).join('')}</div>`).join('')
+                ? products.map(p => `${products.length > 1 ? `<div class="lead-section">${escAttr(p.group)} <span class="doc-bu">${escAttr(p.bu)}</span></div>` : ''}${pdocRequiredLine(p)}${p.docs.length ? `<div class="pdoc-list">${pdocSortDocs(p.docs).map(pdocDocRow).join('')}</div>` : '<div class="pdoc-empty">ยังไม่มีไฟล์เอกสารของสินค้านี้ใน Link Master</div>'}`).join('')
                 : `<div class="pdoc-empty">ยังไม่พบเอกสารของสินค้านี้ใน Link Master${single ? '<br><span style="font-size:0.75rem">ระบบจับคู่จากชื่อสินค้า (คอลัมน์ Products) กับ Group Name / ชื่อสินค้าใน Sheet "Link เอกสาร"</span>' : ''}</div>`;
             return single ? note + content : `<div class="pdoc-prod">${head}${note}${content}</div>`;
         }
@@ -4735,11 +4822,12 @@
             btnDoc.classList.add('hidden');
             if (!docState.loaded) { body.innerHTML = '<div class="pdoc-empty">กำลังโหลดรายการเอกสาร…</div>'; return; }
             const founds = rows.map(findProductDocs);
-            const withDocs = founds.filter(f => f.products.length).length;
+            const withDocs = founds.filter(f => f.products.some(p => p.docs.length)).length;
             const warn = docState.source.kind === 'mock' ? `<div class="pdoc-note warn">${escAttr(docState.source.label)}</div>` : '';
             const summary = single ? '' : `<div class="pdoc-summary">พบเอกสาร ${withDocs} จาก ${rows.length} สินค้าที่เลือก</div>`;
             // สินค้าที่มีเอกสารขึ้นก่อน
-            const order = rows.map((r, i) => i).sort((a, b) => (founds[b].products.length > 0) - (founds[a].products.length > 0));
+            const hasDocs = f => f.products.some(p => p.docs.length);
+            const order = rows.map((r, i) => i).sort((a, b) => hasDocs(founds[b]) - hasDocs(founds[a]));
             body.innerHTML = warn + summary + order.map(i => pdocProductSection(rows[i], founds[i], single)).join('');
             // ปุ่มล่าง "เปิดในหน้า Document" ใช้เมื่อเลือกสินค้าเดียว (หลายสินค้าใช้ลิงก์ในแต่ละกล่อง)
             if (single && founds[0].products.length) {

@@ -26,8 +26,8 @@
 | **ช่องติ๊กหน้าชื่อสินค้า** | ติ๊กเลือกได้หลายสินค้า (คลิกแถวก็ได้) → แถบลอย "เลือกแล้ว N รายการ" · External: ปุ่ม "ขอข้อมูลสินค้านี้" · Internal: ปุ่ม "ดูเอกสาร" เปิด Pop-up เอกสารของทุกสินค้าที่เลือก (ลิงก์เปิดไฟล์, วันหมดอายุ, เอกสารบังคับของ BU ที่ยังขาด, ลิงก์ไปหน้า Document) |
 | **ขอข้อมูลเพิ่มเติม** | (External) ติ๊กสินค้าในตาราง → แถบลอย "ขอข้อมูลสินค้านี้" → ฟอร์มที่เติมสินค้าให้เอง ค้นหาเพิ่มได้ · ช่องในฟอร์ม: สินค้า, ชื่อ\*, นามสกุล, อีเมล/เบอร์\* (อย่างน้อย 1), จังหวัด, หัวข้อที่สนใจ, วัน/เวลาสะดวก, ความยินยอม PDPA\* |
 | **จอโน้ตบุ๊ก (โหมดกระชับ)** | เมื่อจอกว้าง ≤ 1500px หรือสูง ≤ 820px (เช่นโน้ตบุ๊ก 14" ที่ตั้งขยาย 125–150%): ปุ่มรองเหลือแค่ไอคอน (ชี้เมาส์ดูคำอธิบาย), แถว "แสดงใบรับรอง" ย้ายเป็นปุ่ม Dropdown "ใบรับรอง", วันที่ข้อมูลดูได้จากปุ่มรีเฟรช, ชื่อ Requirement ในหัวตารางตัดเหลือ 2 บรรทัด · หัวชื่อ Credit แนวตั้งสูงตามจอ (250px บนจอสูง ≥ 900px, ต่ำสุด 120px) ถ้าลากปรับเองจะคงค่าไว้จนกดรีเซ็ต · จอใหญ่หน้าตาเหมือนเดิม |
-| **Document** | รายการเอกสารของสินค้าแต่ละตัว (จาก Link Master) พร้อมสถานะหมดอายุ · ปุ่ม **Export** ส่งออกเอกสารตามตัวกรองที่เห็นบนจอเป็น Excel 3 Sheet: รายการเอกสาร, Matrix ความครบถ้วน, สรุปตามสินค้า |
-| **Health Check** | คะแนนคุณภาพข้อมูล ปัญหาที่พบ (ชื่อไฟล์ผิดรูปแบบ, เอกสารหมดอายุ, ลิงก์ผิด ฯลฯ) และสินค้าที่เอกสารยังไม่ครบตาม BU · Export เป็น Excel ได้ |
+| **Document** | รายการเอกสารของสินค้าแต่ละตัว (Link Master รวมกับ Master ล่าสุด) พร้อมสถานะหมดอายุ · ปุ่ม **Export** = ไฟล์ Link Master (Sheet เดียว ผู้ใช้ที่จำกัด BU ได้เฉพาะ BU ตัวเอง) แก้ Link แล้วอัปโหลดกลับที่หน้า Convert ได้ · ปุ่ม **Export Admin** (role `admin` เท่านั้น) = Link Master + อ่านก่อน + สรุปตาม BU + Doc Type Mapping + ต้องตรวจสอบ |
+| **Health Check** | คะแนนคุณภาพข้อมูล ปัญหาที่พบ (ชื่อไฟล์ผิดรูปแบบ, เอกสารหมดอายุ, ลิงก์ผิด ฯลฯ) และสินค้าที่เอกสารยังไม่ครบตามที่ Master ติ๊กไว้ · Export เป็น Excel ได้ |
 | **Setting** | ตั้งกติกาที่ Health Check ใช้: รูปแบบชื่อไฟล์, ประเภทเอกสาร/BU ที่อนุญาต, เอกสารบังคับต่อ BU, วันหมดอายุ, ลิงก์ |
 | **Convert** | แปลงไฟล์ต้นทางเป็นไฟล์ที่เว็บอ่าน แล้วบันทึกขึ้น Google Drive |
 
@@ -38,26 +38,45 @@
 ```
 ไฟล์ต้นทาง (Excel)                 หน้า Convert                Google Drive              เว็บ
 ─────────────────────             ─────────────              ────────────              ─────
-Product Data (แบบกว้าง)    ──►  โหมด Master        ──►   Master.xlsx        ──►  Main
-                                  (แก้บน Drive โดยตรง) ──►   Link Master.xlsx   ──►  Document / Health Check / Pop-up
+Product Data (แบบกว้าง)    ──►  โหมด Master        ──►   Master.xlsx        ──►  Main ─────────────┐
+                                                                                            ▼ รวมทุกครั้งที่โหลด
+Export จากหน้า Document    ──►  โหมด Link Master   ──►   Link Master.xlsx   ──►  Document / Health Check / Pop-up
+(แก้ชื่อไฟล์ / URL / สถานะ)      (ตรวจก่อนบันทึก)
 ```
 
-### Link Master รูปแบบใหม่ (ตั้งแต่ 10 ธ.ค. 2026)
+### Link Master อัตโนมัติ (รวมกับ Master ทุกครั้ง)
 
-- Sheet **"Link Master"**: 1 แถว = BU × สินค้า × ประเภทเอกสาร ที่ Product Data ติ๊ก √ (สร้างจาก Product Data + Link เดิม)
-- คนกรอก/แก้ที่ไฟล์บน Drive โดยตรง: ชื่อไฟล์ + URL, **สถานะ Active / Inactive**, เหตุผลที่ Inactive, หมายเหตุ
-- เว็บใช้เฉพาะแถว **Active ที่มีไฟล์** · Active แต่ยังไม่มีไฟล์ = เอกสารที่ยังขาด (หน้า Document แสดงจำนวนที่หัวหน้า) · **Inactive ไม่นำมาใช้**
-- "อยู่ใน Product Data = No" (มี Link แต่ไม่ได้ติ๊ก) ถูกตั้งเป็น Inactive ให้อัตโนมัติ
-- **อัปเดตไฟล์ทั้งไฟล์ให้ใช้ Manage versions → Upload new version** ใน Drive (ID เดิม) ห้ามอัปโหลดเป็นไฟล์ใหม่
-- หน้า Convert โหมด Linked Master (รูปแบบเดิม) **บันทึกลง Drive ไม่ได้แล้ว** กันเขียนทับ Active/Inactive และ Link ที่กรอกไว้ — ยัง Save ลงเครื่องได้
-- เว็บยังอ่านไฟล์รูปแบบเดิม (Sheet "Link เอกสาร") ได้ ถ้าเปิดไฟล์เก่าจากปุ่ม "เปิดไฟล์จากเครื่อง"
+กติกาอยู่ใน `linkmaster.js` ไฟล์เดียว ใช้ร่วมกันทั้งหน้าเว็บและหน้า Convert ผลจึงตรงกันเสมอ
+
+**ทุกครั้งที่เปิดเว็บ / กดรีเฟรช / Master.xlsx เปลี่ยน** ระบบอ่าน Master.xlsx กับ Link Master.xlsx แล้วรวมกันใหม่:
+
+1. **ต้องมี** = ทุกคู่ สินค้า × ประเภทเอกสาร ที่ Master ติ๊กไว้ (Mapped = Yes) · ข้อความคอลัมน์ Document แปลงเป็นประเภทเอกสาร (EPD, CFP, CFR, GreenChoice → GrCh, VOC, Lead (material for water) → PbW, Lead (paint) → PbP, Asbestos → Asb, Flow rate → Flow, Thermal (k, R-value) → Ther, SRI / SR → SRI, STC → Acous)
+2. ข้อความที่ยังไม่มีประเภทเอกสาร (Recycled Content, Regional Material, Take Back Program, Green Label, Lead, Formaldehyde) **ข้ามไว้ก่อน** ดูรายการใน Export Admin → Sheet "Doc Type Mapping"
+3. **BU / Product Group / Category / ชื่อสินค้า ยึดตาม Master เสมอ** · Key ของแถว = ชื่อสินค้า + ประเภทเอกสาร (ชื่อสินค้าใน Link Master ต้องตรงกับ Master)
+4. คู่ที่ต้องมีแต่ยังไม่มีแถว → เพิ่มแถว Active ว่างให้ (= ยังไม่มี)
+5. แถวที่ Master ไม่ได้ติ๊กแล้ว หรือไม่มีสินค้านั้นใน Master → **Inactive อัตโนมัติ** (เหตุผลขึ้นต้นด้วย "อัตโนมัติ:") เก็บ Link ไว้ไม่ให้หาย ถ้ากลับมาติ๊กใหม่จะกลับเป็น Active เอง · แถวที่ไม่ต้องมีและไม่มี Link จะถูกตัดทิ้ง
+6. Inactive ที่ตั้งเอง (เหตุผลอื่น) ระบบไม่เปลี่ยนให้ — ใช้กับกรณี Master ติ๊กผิด / สินค้านี้ไม่ต้องใช้เอกสารนี้
+
+เว็บแสดงเฉพาะแถว **Active ที่มีไฟล์** · Active ที่ยังไม่มีไฟล์ = เอกสารที่ขาด (Health Check / Pop-up) · Inactive ไม่นับ
+
+**แก้ Link:** หน้า Document → **Export** → แก้ชื่อไฟล์ / URL / สถานะ / เหตุผล ใน Sheet "Link Master" (แก้เฉพาะบางแถวหรือลบแถวที่ไม่แก้ออกได้) → หน้า [Convert](https://poroma.github.io/GreenCat/Convert/) โหมด **Link Master** → Convert → ตรวจผล → **Save ลง Google Drive** → กลับหน้า Document กดรีเฟรช
+
+ตอน Convert ระบบอ่าน Master.xlsx + Link Master บน Drive มาตรวจก่อนเสมอ:
+
+- แทนที่ทีละคู่ สินค้า × ประเภท: คู่ที่อยู่ในไฟล์อัปโหลด แทนแถวของคู่นั้นบน Drive ทั้งหมด · คู่ที่ไม่อยู่ในไฟล์คงเดิม (อัปโหลดเฉพาะ BU ตัวเองได้)
+- **Error (บันทึกไม่ได้):** สถานะไม่ใช่ Active/Inactive, URL ไม่ขึ้นต้นด้วย http(s), สินค้า/ประเภทว่าง, แถวซ้ำ (สินค้า + ประเภท + ลิงก์เดียวกัน), หัวคอลัมน์ไม่ครบ
+- **Warning (ต้องกดยืนยัน):** ลิงก์ที่จะถูกลบเทียบกับ Drive, Inactive ไม่มีเหตุผล, สินค้าไม่อยู่ใน Master / Master ไม่ได้ติ๊ก (จะเป็น Inactive อัตโนมัติ), BU ไม่ตรง Master, มีชื่อไฟล์แต่ไม่มี URL
+- ถ้ามีคนบันทึก Link Master ระหว่างที่ตรวจอยู่ ระบบไม่เขียนทับ ให้กด Convert ใหม่
+- ไฟล์ที่บันทึกขึ้น Drive = ผลรวมกับ Master แล้ว (มี Sheet อ่านก่อน / สรุปตาม BU / Doc Type Mapping / ต้องตรวจสอบ ด้วย)
+
+ยังอัปโหลดทั้งไฟล์ด้วย **Manage versions → Upload new version** ใน Drive (ID เดิม) ได้ · เว็บยังอ่านไฟล์รูปแบบเดิม (Sheet "Link เอกสาร") ได้จากปุ่ม "เปิดไฟล์จากเครื่อง" (ไม่รวมกับ Master)
 
 - เว็บอ่านไฟล์บน Drive ด้วย **File ID** (ไม่ใช่ชื่อไฟล์) จึงเปลี่ยนชื่อไฟล์บน Drive ได้ แต่ **ห้ามลบแล้วอัปโหลดใหม่** เพราะ ID จะเปลี่ยน
 - ไฟล์บน Drive ต้องแชร์เป็น **Anyone with the link: Viewer**
 
 ### วิธีอัปเดตข้อมูล
 
-1. เปิดหน้า [Convert](https://poroma.github.io/GreenCat/Convert/) โหมด Master (Link Master แก้บน Drive โดยตรง — ดูด้านบน)
+1. เปิดหน้า [Convert](https://poroma.github.io/GreenCat/Convert/) โหมด Master (Link Master ใช้โหมด Link Master — ดูด้านบน)
 2. เลือกไฟล์ต้นทางจากเครื่อง ระบบเลือก Sheet "Product Data" ให้อัตโนมัติ
 3. ตรวจตัวเลขสรุป แล้วกด **Save ลง Google Drive** (ต้อง Login Google บัญชีที่มีสิทธิ์แก้ไขไฟล์)
 4. ผู้ใช้จะเห็นข้อมูลใหม่ในการเปิดเว็บครั้งถัดไป (ดูหัวข้อ Cache)
@@ -65,6 +84,10 @@ Product Data (แบบกว้าง)    ──►  โหมด Master       
 หน้า Convert บีบอัดไฟล์ในเบราว์เซอร์ก่อนส่งขึ้น Drive (Master ~17 MB → ~3 MB) ไฟล์ยังเปิดใน Excel ได้ตามปกติ
 
 ### Pop-up เอกสารของสินค้า (Internal) จับคู่สินค้ากับเอกสารอย่างไร
+
+**Link Master รูปแบบใหม่:** ชื่อสินค้าและ BU มาจาก Master อยู่แล้ว จึงตรงทุกตัวอักษร (ข้อมูล 10 ธ.ค. 2026: 339 จาก 343 สินค้ามีรายการเอกสารที่ต้องมี — อีก 4 สินค้า Master ไม่ได้ติ๊กเอกสารประเภทที่มีรหัส) · Pop-up แสดง "เอกสารที่ Master ติ๊กไว้" ✓ / ขาด / หมดอายุ รวมถึงสินค้าที่ยังไม่มีไฟล์เลย
+
+ด้านล่างนี้ใช้กับไฟล์รูปแบบเดิม (Sheet "Link เอกสาร") เท่านั้น:
 
 ตาราง Main (Master.xlsx) กับ Link Master ใช้รหัส BU ต่างกัน (เช่น SCG ↔ CGS, SCG Roof ↔ ROOF) จึงจับคู่ด้วย **ชื่อสินค้า**:
 
@@ -80,7 +103,9 @@ Product Data (แบบกว้าง)    ──►  โหมด Master       
 
 ## Health Check: ตรวจว่าสินค้าไหนเอกสารยังไม่ครบ
 
-ระบบเทียบข้อมูล 2 แหล่ง:
+**Link Master รูปแบบใหม่:** "ต้องมีอะไร" = ประเภทเอกสารที่ Master ติ๊กให้สินค้านั้น (แถว Active) แทนตาราง "เอกสารบังคับต่อ BU" · นับทุกสินค้า รวมสินค้าที่ยังไม่มีเอกสารเลย · BU เป็นชื่อแบรนด์ตาม Master จึงไม่ตรวจกฎ "BU ไม่อยู่ในรายการที่อนุญาต" / "BU ในชื่อไฟล์ไม่ตรง" · BU ที่ยังไม่มีเอกสารเลย (เช่น COTTO, CPAC, NPI) ได้คะแนนความครบ 0
+
+ด้านล่างนี้ใช้กับไฟล์รูปแบบเดิม — ระบบเทียบข้อมูล 2 แหล่ง:
 
 **1. "ต้องมีอะไร": ตาราง "เอกสารบังคับต่อ BU" ในหน้า Setting**
 
@@ -152,6 +177,7 @@ Product Data (แบบกว้าง)    ──►  โหมด Master       
 | `index.html` | เว็บหลักทั้งหมด (Main, Login, ฟอร์มขอข้อมูล, Document, Health Check, Setting) |
 | `Convert/index.html` | หน้าแปลงไฟล์ + บันทึกขึ้น Drive |
 | `users.js` | รายชื่อผู้ใช้ Internal (`GATE_USERS`) เก็บรหัสผ่านเป็น Hash (`passwordHash`) |
+| `linkmaster.js` | กติการวม Master × Link Master, ตรวจไฟล์อัปโหลด, สร้างไฟล์ Export (ใช้ร่วมกันทั้ง `index.html` และ `Convert/index.html`) |
 | `GreenChoice_New.png` | โลโก้ / ไอคอนแท็บ (พื้นหลังโปร่งใส) |
 
 ไฟล์ข้อมูล Excel และโฟลเดอร์ Backup ในเครื่อง **ไม่ต้อง** Commit ขึ้น Repo
@@ -165,7 +191,8 @@ Product Data (แบบกว้าง)    ──►  โหมด Master       
 | เพิ่ม/ลบผู้ใช้ Internal หรือเปลี่ยนรหัสผ่าน | `users.js` → `GATE_USERS` (ดูหัวข้อ "เพิ่มผู้ใช้ / เปลี่ยนรหัสผ่าน") |
 | ไฟล์ Master บน Drive | `DRIVE_FILE_ID` ใน `index.html` และ `MASTER_DRIVE_FILE_ID` ใน `Convert/index.html` |
 | ไฟล์ Link Master บน Drive | `LINKED_DRIVE_FILE_ID` **ทั้งสองไฟล์** (`index.html` และ `Convert/index.html`) |
-| API Key สำหรับอ่าน Drive | `GOOGLE_API_KEY` ใน `index.html` |
+| API Key สำหรับอ่าน Drive | `GOOGLE_API_KEY` **ทั้งสองไฟล์** (`index.html` และ `Convert/index.html`) |
+| คำใน Document → ประเภทเอกสาร (เช่นตัดสินใจประเภทของ Recycled Content แล้ว) | `LABEL_TO_TYPE` และ `TYPE_FULL` ใน `linkmaster.js` |
 | OAuth Client สำหรับบันทึกขึ้น Drive | `GOOGLE_OAUTH_CLIENT_ID` ใน `Convert/index.html` |
 | ปลายทางฟอร์มขอข้อมูล, ลิงก์ LINE, Privacy Notice, ข้อความติดต่อ | `LEAD_FORM_CONFIG` ใน `index.html` |
 | กติกา Health Check | หน้า Setting (หรือค่าเริ่มต้น `DEFAULT_SETTINGS` ใน `index.html`) |
@@ -190,7 +217,7 @@ Product Data (แบบกว้าง)    ──►  โหมด Master       
 
 เพิ่ม `bu` ให้ผู้ใช้ใน `users.js` เช่น `bu: ['SCG']` (ใส่หลาย BU ได้) — **ใช้ค่าตามคอลัมน์ BU ของตาราง Main** (SCG, Tiger, SCG CW, SCG Roof, SCG DECAAR, CPAC, NPI ฯลฯ) ไม่ใช่รหัส BU ใน Link Master (CGS, CW, LS …) — ตัวอย่างที่ใช้อยู่: ผู้ใช้ `scg`
 
-เอกสารที่เห็น = เอกสารของสินค้าที่อยู่ในตาราง (จับคู่ชื่อแบบเดียวกับ Pop-up) เช่น แบรนด์ SCG มีเอกสารอยู่ใต้ BU LS, CW, CGS ใน Link Master
+เอกสารที่เห็น = แถว Link Master ที่ BU (ตาม Master) อยู่ในรายการ — Export ได้เฉพาะแถวของ BU นั้น (อัปโหลดกลับที่ Convert ได้โดยไม่กระทบ BU อื่น) · ไม่เห็นปุ่ม Export Admin
 
 | | ผู้ใช้ที่มี `bu` | ผู้ใช้ทั่วไป (ไม่มี `bu`) |
 |---|---|---|
