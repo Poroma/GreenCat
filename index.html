@@ -1388,6 +1388,41 @@
         // External = เห็นเฉพาะตารางหน้า Main (ซ่อนเมนู Burger + showPage() ไม่ยอมเปิดหน้าอื่น)
         // หมายเหตุ: เป็นการซ่อนฝั่ง Client เท่านั้น เหมือน Login Gate — ไม่ใช่การกันสิทธิ์จริง
         let gateAccessMode = 'internal';
+        // ผู้ใช้ที่จำกัด BU (ช่อง bu ใน users.js เช่น bu: ['SCG']) — ใช้ค่าตามคอลัมน์ BU ของตาราง Main
+        //   ตาราง Main: แสดงเฉพาะแถวที่ BU ตรง (กรองตั้งแต่ processData → ตัวกรอง/จำนวน/Export ตามไปด้วย)
+        //   เอกสาร (Document, Health Check, Pop-up, Export): เฉพาะเอกสารของสินค้าที่อยู่ในตารางนั้น (จับคู่ชื่อแบบเดียวกับ Pop-up)
+        //   ไม่เห็นหน้า Setting · null = ไม่จำกัด (เห็นทุก BU)
+        // หมายเหตุ: กรองในเบราว์เซอร์เท่านั้น — ไฟล์บน Drive ยังเปิดได้ด้วยลิงก์ ไม่ใช่การป้องกันจริง
+        let gateDocScope = null;
+        function setDocScope(username) {
+            const u = username ? USERS_LIST.find(x => (x.username || '').toLowerCase() === String(username).trim().toLowerCase()) : null;
+            const list = u && u.bu ? [].concat(u.bu).map(s => String(s).trim().toUpperCase()).filter(Boolean) : [];
+            gateDocScope = list.length ? list : null;
+            document.querySelectorAll('.nav-menu-item[data-page="setting"]').forEach(el => el.classList.toggle('page-hidden', !!gateDocScope));
+        }
+        const inDocScope = bu => !gateDocScope || gateDocScope.includes(String(bu || '').trim().toUpperCase());
+        // เก็บเอกสารทั้งไฟล์ไว้ที่ docState.allDocs (ใช้จับคู่ชื่อ) แล้วกรองตามสิทธิ์ลง docState.docs
+        function setAllDocs(all) {
+            docState.allDocs = all;
+            docState.docs = scopeDocs(all);
+        }
+        function scopeDocs(all) {
+            if (!gateDocScope) return all;
+            if (!masterData.length) return []; // ตาราง Main ยังไม่โหลด — จะกรองใหม่ใน refreshDocScope() หลังโหลดเสร็จ
+            const keep = new Set();
+            masterData.forEach(row => findProductDocs(row).products.forEach(p => keep.add(p.pkey)));
+            return all.filter(d => keep.has(d.pkey));
+        }
+        // ตาราง Main โหลด/เปลี่ยน → กรองเอกสารใหม่ตามสินค้าที่ผู้ใช้เห็น
+        function refreshDocScope() {
+            if (!gateDocScope || !docState.loaded || !docState.allDocs) return;
+            docState.docs = scopeDocs(docState.allDocs);
+            docState.focus = null;
+            buildDocFilterOptions();
+            onDocsChanged();
+            if (!elDocPage.classList.contains('page-hidden')) renderDocumentPage();
+        }
+        const docScopeLabel = () => gateDocScope ? `เฉพาะ BU ${gateDocScope.join(', ')}` : '';
 
         const elGate = document.getElementById('login-gate');
         const elGateUserInput = document.getElementById('login-gate-username');
@@ -1438,7 +1473,7 @@
         function showWhoami(username, role) {
             if (!elWhoami) return;
             if (!username) { elWhoami.classList.add('hidden'); elWhoami.textContent = ''; return; }
-            elWhoami.textContent = `👤 ${username}${role ? ' (' + role + ')' : ''}`;
+            elWhoami.textContent = `👤 ${username}${role ? ' (' + role + ')' : ''}${gateDocScope ? ' · ' + docScopeLabel() : ''}`;
             elWhoami.classList.remove('hidden');
         }
 
@@ -1525,6 +1560,7 @@
                 elGateSubmit.textContent = btnText;
             }
             if (ok) {
+                setDocScope(user.username);
                 saveGateSession(user.username, user.role || '', 'internal');
                 unlockGate(user.name || user.username, user.role, 'internal');
             } else {
@@ -1562,6 +1598,7 @@
                 savedMode = sessionStorage.getItem(GATE_SESSION_MODE_KEY) || 'internal';
             } catch (e) { /* ignore */ }
             if (alreadyUnlocked) {
+                setDocScope(savedMode === 'internal' ? savedUser : '');
                 unlockGate(savedUser, savedRole, savedMode);
             } else {
                 document.getElementById('login-gate-guest').focus(); // แท็บ External เป็นค่าเริ่มต้น
@@ -2324,6 +2361,7 @@
                 const bu = row['BU'] || '';
                 const cat = row['Category'] || '';
                 const pId = `${group}_${bu}_${pName}`;
+                if (!inDocScope(bu)) return; // ผู้ใช้ที่จำกัด BU เห็นเฉพาะแถวของ BU ตัวเอง
 
                 if (bu) filters.bu.add(bu);
                 if (group) filters.group.add(group);
@@ -2449,6 +2487,7 @@
             updateLeadBar();
 
             renderDashboard();
+            refreshDocScope();
         }
 
         // --- ตัวกรอง BU / Product Group แบบ Multi-select ---
@@ -2547,6 +2586,7 @@
         function showPage(page) {
             if (!NAV_PAGES[page]) return;
             if (gateAccessMode === 'external' && page !== 'main') return; // External เห็นเฉพาะตารางหน้า Main
+            if (gateDocScope && page === 'setting') return; // ผู้ใช้ที่จำกัด BU ไม่เห็นหน้า Setting (ตั้งค่าทั้งระบบ + รายชื่อผู้ใช้)
             const isMain = page === 'main';
             elPageTitle.textContent = NAV_PAGES[page];
             document.querySelectorAll('.main-only').forEach(el => el.classList.toggle('page-hidden', !isMain));
@@ -2943,14 +2983,14 @@
             docState.promise = (async () => {
                 try {
                     if (!LINKED_DRIVE_FILE_ID) {
-                        docState.docs = buildMockDocs();
+                        setAllDocs(buildMockDocs());
                         docState.source = { kind: 'mock', label: 'ข้อมูลตัวอย่าง (Mock) — ยังไม่ได้เชื่อมไฟล์ Linked Master บน Google Drive' };
                     } else {
                         const key = `linked:${LINKED_DRIVE_FILE_ID}`;
                         let cached = force ? null : await cacheGet(key);
                         if (cached) {
                             try {
-                                docState.docs = parseLinkedMasterBuffer(cached.buffer);
+                                setAllDocs(parseLinkedMasterBuffer(cached.buffer));
                                 docState.source = { kind: 'live', label: linkedSourceLabel(cached.modifiedTime) };
                                 checkLinkedUpdate(key, cached.modifiedTime);
                             } catch (e) { cached = null; }
@@ -2960,14 +3000,14 @@
                                 driveDownload(LINKED_DRIVE_FILE_ID),
                                 driveModifiedTime(LINKED_DRIVE_FILE_ID).catch(() => null)
                             ]);
-                            docState.docs = parseLinkedMasterBuffer(buffer);
+                            setAllDocs(parseLinkedMasterBuffer(buffer));
                             docState.source = { kind: 'live', label: linkedSourceLabel(modifiedTime) };
                             if (modifiedTime) cacheSet(key, { modifiedTime, fetchedAt: Date.now(), buffer });
                         }
                     }
                 } catch (err) {
                     console.error('โหลด Linked Master จาก Google Drive ไม่สำเร็จ:', err);
-                    docState.docs = buildMockDocs();
+                    setAllDocs(buildMockDocs());
                     docState.source = { kind: 'mock', label: `ข้อมูลตัวอย่าง (Mock) — โหลด Linked Master ไม่สำเร็จ (${err.message})` };
                 } finally {
                     docState.loading = false;
@@ -2993,7 +3033,7 @@
                 const docs = parseLinkedMasterBuffer(buffer);
                 await cacheSet(key, { modifiedTime, fetchedAt: Date.now(), buffer });
                 if (docState.loading) return; // มีการโหลดใหม่ซ้อน (เช่นกดรีเฟรช) — ใช้ผลจากตัวนั้นแทน
-                docState.docs = docs;
+                setAllDocs(docs);
                 docState.source = { kind: 'live', label: linkedSourceLabel(modifiedTime) };
                 buildDocFilterOptions();
                 onDocsChanged();
@@ -3067,7 +3107,7 @@
         function renderDocumentPage() {
             const s = docState.source;
             elDocSource.className = `doc-source ${s.kind}`;
-            elDocSource.textContent = s.label;
+            elDocSource.textContent = gateDocScope ? `${s.label} · ${docScopeLabel()}` : s.label;
             document.querySelectorAll('[data-doc-view]').forEach(b => {
                 const on = b.dataset.docView === docState.view;
                 b.classList.toggle('active', on);
@@ -3260,7 +3300,7 @@
             const reader = new FileReader();
             reader.onload = (ev) => {
                 try {
-                    docState.docs = parseLinkedMasterBuffer(ev.target.result);
+                    setAllDocs(parseLinkedMasterBuffer(ev.target.result));
                     docState.source = { kind: 'local', label: `ไฟล์จากเครื่อง: ${file.name} (อ่านในเบราว์เซอร์เท่านั้น)` };
                     docState.loaded = true;
                     docState.focus = null;
@@ -4009,6 +4049,7 @@
                     <td style="color:#9ca3af">${u.email ? escAttr(u.email) : '—'}</td>
                     <td>${hashCell}</td>
                     <td>${escAttr(u.role || '-')}</td>
+                    <td>${u.bu ? [].concat(u.bu).map(x => `<span class="doc-bu">${escAttr(x)}</span>`).join(' ') : '<span style="color:#9ca3af">ทุก BU</span>'}</td>
                 </tr>`;
             }).join('');
 
@@ -4118,7 +4159,7 @@
                             </tbody></table>
                         </div>
                         <div><span class="st-label">ผู้ใช้ปัจจุบัน (จาก users.js)</span>
-                            <table class="st-table"><thead><tr><th>Username</th><th>Email</th><th>Password (Hash)</th><th>Role</th></tr></thead><tbody>${userRows}</tbody></table>
+                            <table class="st-table"><thead><tr><th>Username</th><th>Email</th><th>Password (Hash)</th><th>Role</th><th>เห็นเอกสาร</th></tr></thead><tbody>${userRows}</tbody></table>
                             <div class="hc-note">หมายเหตุ: users.js เป็นไฟล์ที่ใครก็เปิดอ่านได้ — การเก็บ Hash ช่วยไม่ให้เห็นรหัสผ่านตรงๆ แต่ยังไม่ใช่ระบบความปลอดภัยจริง ถ้าต้องการจริงจังควรใช้ระบบ Login ฝั่ง Server (เช่น Microsoft Entra ID)</div>
                             <span class="st-label" style="margin-top:14px">สร้าง Hash สำหรับรหัสผ่านใหม่</span>
                             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -4578,12 +4619,13 @@
         }
 
         function pdocBuildIndex() {
-            if (pdocIndexFor === docState.docs) return pdocIndex;
-            pdocIndex = groupDocsByProduct(docState.docs).map(p => {
+            const src = docState.allDocs || docState.docs; // จับคู่กับเอกสารทั้งไฟล์ (สิทธิ์กรองที่ scopeDocs แล้ว)
+            if (pdocIndexFor === src) return pdocIndex;
+            pdocIndex = groupDocsByProduct(src).map(p => {
                 const names = [p.group, ...p.names];
                 return { p, exact: new Set(names.map(pdocNorm)), loose: new Set(names.map(pdocNoParen)), tokens: names.map(pdocTokens) };
             });
-            pdocIndexFor = docState.docs;
+            pdocIndexFor = src;
             return pdocIndex;
         }
 
