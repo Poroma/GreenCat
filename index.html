@@ -764,6 +764,33 @@
         .copy-btn.copied { color: #15803d; }
         .copy-cell { display: flex; align-items: flex-start; gap: 2px; }
         .copy-cell > span { flex: 1; min-width: 0; user-select: text; }
+
+        /* --- โหมดกระชับสำหรับจอเล็ก/เตี้ย (เช่นโน้ตบุ๊ก 14" ที่ตั้งขยาย 125–150%) ---
+           เงื่อนไขต้องตรงกับ COMPACT_MQ ใน <script> (ใช้ย้าย #cert-toggles เข้า Dropdown)
+           จอใหญ่ (กว้าง > 1500px และสูง > 820px) ไม่โดนกฎในส่วนนี้ หน้าตาเหมือนเดิมทุกอย่าง */
+        .cert-dd { display: none; }
+        #cert-dd-panel { min-width: 220px; max-height: min(60vh, 420px); }
+        #cert-dd-panel #cert-toggles { flex-direction: column; flex-wrap: nowrap; gap: 0; }
+        #cert-dd-panel #cert-toggles label { padding: 5px 8px; border-radius: 6px; margin: 0; border: none; font-size: 0.8rem; }
+        #cert-dd-panel #cert-toggles label:hover { background: #f0fdf4; }
+        #cert-dd-panel #cert-toggles label:first-child { border-bottom: 1px solid #e5e7eb; border-radius: 6px 6px 0 0; margin-bottom: 2px; }
+        @media (max-width: 1500px), (max-height: 820px) {
+            .top-panel { padding: 0.5rem 0.75rem; }
+            .top-panel .tp-row { row-gap: 0.4rem; column-gap: 0.75rem; }
+            .top-panel .tp-left, .top-panel .tp-right { gap: 0.5rem; }
+            .top-panel #page-title { font-size: 1.1rem; line-height: 1.5rem; }
+            .top-panel #search { width: 11rem; }
+            .top-panel .btn-pill .btn-text { display: none; } /* ปุ่มรองเหลือแค่ไอคอน (ชี้เมาส์ดูคำอธิบายได้จาก title) */
+            .top-panel .btn-pill { padding: 6px 9px; }
+            .top-panel .tp-selected { display: none; } /* จำนวนแถวที่เลือกแสดงในแถบลอยด้านล่างอยู่แล้ว */
+            .top-panel #data-stamp.stamp-text { display: none; } /* วันที่ข้อมูลย้ายไปอยู่ใน title ของปุ่มรีเฟรช (ปุ่ม "มีข้อมูลใหม่" ยังแสดง) */
+            .top-panel #whoami-badge { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 0.25rem; padding-bottom: 0.25rem; }
+            .top-panel .cert-row { display: none; }
+            .top-panel .cert-dd { display: block; }
+            /* หัวตาราง: แถวชื่อกลุ่ม (LEED / SS ...) เตี้ยลง + ชื่อ Requirement (แถวเหลืองล่างสุด) ตัดเหลือ 2 บรรทัด ชี้เมาส์ดูเต็ม */
+            #table-head tr.h-10 { height: 32px; }
+            #table-head .req-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; }
+        }
     </style>
 </head>
 <body>
@@ -836,8 +863,8 @@
         <!-- แถบด้านบน (Filters & Actions) -->
         <div class="top-panel flex flex-col gap-3">
             <!-- แถวที่ 1: ค้นหาและตัวกรองหลัก -->
-            <div class="flex flex-wrap items-center justify-between gap-4">
-                <div class="flex items-center gap-4 flex-wrap">
+            <div class="tp-row flex flex-wrap items-center justify-between gap-4">
+                <div class="tp-left flex items-center gap-4 flex-wrap">
                     <!-- เมนูหลัก: ปุ่ม Burger + ชื่อหน้าปัจจุบัน (ชื่อเปลี่ยนตามหน้าที่เลือก ดู NAV_PAGES ใน <script>) -->
                     <div class="relative flex items-center gap-2" id="nav-menu">
                         <button type="button" id="nav-menu-btn" class="nav-menu-btn" title="เมนู" aria-haspopup="true" aria-expanded="false" aria-controls="nav-menu-panel">
@@ -886,25 +913,35 @@
                         <div id="ms-filter-group-panel" class="ms-filter-panel hidden"></div>
                     </div>
 
-                    <button id="btn-clear" class="btn-pill btn-pill-gray main-only">
+                    <button id="btn-clear" class="btn-pill btn-pill-gray main-only" title="ล้างตัวกรองและการเรียงลำดับทั้งหมด">
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
-                        ล้างตัวกรอง
+                        <span class="btn-text">ล้างตัวกรอง</span>
                     </button>
 
                     <!-- ปุ่มรีเซ็ตขนาดคอลัมน์/แถวที่ผู้ใช้ลากปรับเอง กลับเป็นค่า Default -->
                     <button id="btn-reset-resize" class="btn-pill btn-pill-blue main-only"title="รีเซ็ตความกว้างคอลัมน์และความสูงแถวที่เคยลากปรับไว้ กลับเป็นค่าเริ่มต้น">
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-                        รีเซ็ตขนาด Col./Row
+                        <span class="btn-text">รีเซ็ตขนาด Col./Row</span>
                     </button>
+
+                    <!-- จอเล็ก/เตี้ย (โน้ตบุ๊ก): ย้ายแถว "แสดงใบรับรอง" มาเป็น Dropdown แทน ประหยัดพื้นที่แนวตั้ง
+                         (JS ย้าย #cert-toggles เข้า/ออกจาก Panel นี้ตาม COMPACT_MQ — ดู placeCertToggles) -->
+                    <div class="ms-filter relative main-only cert-dd" id="cert-dd">
+                        <button type="button" id="cert-dd-btn" class="border border-gray-300 rounded px-3 py-1.5 text-sm bg-white focus:outline-none shadow-sm flex items-center gap-1" title="เลือกใบรับรองที่จะแสดงในตาราง">
+                            <span id="cert-dd-label">ใบรับรอง</span>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <div id="cert-dd-panel" class="ms-filter-panel hidden"></div>
+                    </div>
                 </div>
 
-                <div class="flex items-center gap-3">
+                <div class="tp-right flex items-center gap-3 flex-wrap">
                     <span class="text-sm text-gray-600 main-only">พบ <span id="count" class="font-bold text-black text-lg">0</span> รายการ</span>
                     <span id="data-stamp" class="text-xs text-gray-500 main-only"></span>
-                    <span class="text-sm text-gray-600 main-only">เลือกไว้ <span id="selected-count" class="font-bold text-orange-600 text-lg">0</span> แถว</span>
-                    <button id="btn-clear-highlight" class="btn-pill btn-pill-orange main-only">
+                    <span class="tp-selected text-sm text-gray-600 main-only">เลือกไว้ <span id="selected-count" class="font-bold text-orange-600 text-lg">0</span> แถว</span>
+                    <button id="btn-clear-highlight" class="btn-pill btn-pill-orange main-only" title="ล้าง Highlight แถว/คอลัมน์ที่เลือกไว้">
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
-                        ล้าง Highlight
+                        <span class="btn-text">ล้าง Highlight</span>
                     </button>
                     <!-- เพิ่มปุ่ม Export Excel -->
                     <button id="btn-export" class="main-only bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded text-sm transition-colors shadow-sm flex items-center gap-1">
@@ -914,7 +951,7 @@
                     <!-- ดึงไฟล์ Master.xlsx จาก Google Drive มาโหลดใหม่ (เผื่อไฟล์มีการอัปเดตระหว่างที่เปิดหน้านี้ค้างไว้) -->
                     <button id="btn-refresh-master" class="btn-pill btn-pill-blue main-only"title="โหลดไฟล์ Master.xlsx ล่าสุดจาก Google Drive ใหม่อีกครั้ง">
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-                        รีเฟรชข้อมูล
+                        <span class="btn-text">รีเฟรชข้อมูล</span>
                     </button>
                     <button id="btn-new" class="hidden bg-gray-200 hover:bg-gray-300 text-gray-700 px-3 py-1.5 rounded text-sm transition-colors border border-gray-300 shadow-sm">อัปโหลดใหม่</button>
 
@@ -930,7 +967,7 @@
             </div>
             
             <!-- แถวที่ 2: ตัวเลือกซ่อน/แสดงคอลัมน์ใบรับรอง (เพื่อลดความกว้างตาราง) -->
-            <div class="flex items-center gap-2 bg-gray-50 p-2 rounded border border-gray-200 main-only">
+            <div id="cert-row" class="cert-row flex items-center gap-2 bg-gray-50 p-2 rounded border border-gray-200 main-only">
                 <span class="text-xs font-bold text-gray-700">แสดงใบรับรอง:</span>
                 <div id="cert-toggles" class="flex flex-wrap gap-3">
                     <!-- Checkbox จะถูกสร้างจาก JS -->
@@ -965,6 +1002,10 @@
                     <button type="button" role="tab" data-doc-view="matrix">Matrix ความครบถ้วน</button>
                     <button type="button" role="tab" data-doc-view="list">รายการ + วันหมดอายุ</button>
                 </div>
+                <button type="button" id="doc-export" class="btn-pill btn-pill-gray" title="ส่งออกเอกสารตามตัวกรองปัจจุบันเป็นไฟล์ Excel (รายการเอกสาร + Matrix ความครบถ้วน + สรุปตามสินค้า)">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                    Export
+                </button>
                 <button type="button" id="doc-load-local" class="btn-pill btn-pill-gray" title="เปิดไฟล์ Linked Master / Product Mapping จากเครื่องเพื่อดูตัวอย่างกับข้อมูลจริง (อ่านในเบราว์เซอร์เท่านั้น ไม่ได้อัปโหลดไปไหน)">
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
                     เปิดไฟล์จากเครื่อง
@@ -1244,7 +1285,14 @@
         let currentSort = { key: null, dir: 1 };
 
         // ความสูงของแถวชื่อ Credit แนวตั้ง (ตามจุดที่วงในรูปตัวอย่าง) — Default 250px แต่ผู้ใช้ลากปรับเองได้
-        let creditRowHeight = 250;
+        // ค่าเริ่มต้นปรับตามความสูงจอ: จอสูง ≥ 900px ใช้ 250px เท่าเดิม จอเตี้ย (เช่นโน้ตบุ๊ก 14" ที่ตั้งขยาย 125–150%
+        // เหลือพื้นที่ ~620–730px) ลดลงเป็น ~150–190px ให้เห็นแถวข้อมูลมากขึ้น — ชื่อที่ถูกตัดยังชี้เมาส์ดูชื่อเต็มได้ (title)
+        function defaultCreditRowHeight() {
+            const vh = window.innerHeight || 900;
+            return Math.round(Math.max(120, Math.min(250, 140 + (vh - 600) * 110 / 300)));
+        }
+        let creditRowHeight = defaultCreditRowHeight();
+        let creditRowUserSet = false; // ผู้ใช้ลากปรับเองแล้ว → ไม่ปรับอัตโนมัติตามขนาดจออีก (จนกว่าจะกดรีเซ็ต)
         let creditRowStyleEl = null;
         function applyCreditRowHeight() {
             if (!creditRowStyleEl) {
@@ -1584,6 +1632,7 @@
             if (!el) return;
             const t = fmtDataTime(modifiedTime);
             if (state === 'update-available') {
+                el.classList.remove('stamp-text'); // ปุ่ม "มีข้อมูลใหม่" ต้องเห็นเสมอ แม้จอเล็ก
                 el.innerHTML = `<button type="button" id="btn-apply-update" class="btn-pill btn-pill-orange" title="ข้อมูลบน Google Drive มีการแก้ไข — คลิกเพื่อแสดงข้อมูลใหม่ (ตัวกรอง/Highlight ที่ทำไว้จะถูกล้าง)">🔄 มีข้อมูลใหม่ คลิกเพื่ออัปเดต</button>`;
                 return;
             }
@@ -1595,6 +1644,9 @@
             }[state] || '';
             el.textContent = t ? text : '';
             el.title = 'วันเวลาที่ไฟล์ Master.xlsx บน Google Drive ถูกแก้ไขล่าสุด';
+            el.classList.add('stamp-text'); // จอเล็กซ่อนข้อความนี้ (ดู CSS โหมดกระชับ) แล้วให้ดูจาก title ของปุ่มรีเฟรชแทน
+            const rb = document.getElementById('btn-refresh-master');
+            if (rb) rb.title = `โหลดไฟล์ Master.xlsx ล่าสุดจาก Google Drive ใหม่อีกครั้ง${t ? `\n${text}` : ''}`;
         }
 
         function applyMasterRows(rows, modifiedTime, state) {
@@ -1726,7 +1778,28 @@
                 label.appendChild(document.createTextNode(certName));
                 container.appendChild(label);
             });
+            updateCertDdLabel();
         }
+
+        // --- Dropdown "ใบรับรอง" สำหรับจอเล็ก/เตี้ย: ใช้ #cert-toggles ชุดเดียวกัน แค่ย้ายที่อยู่ตามขนาดจอ ---
+        // (เงื่อนไขต้องตรงกับ @media ของโหมดกระชับใน CSS)
+        const COMPACT_MQ = window.matchMedia ? window.matchMedia('(max-width: 1500px), (max-height: 820px)') : { matches: false };
+        function updateCertDdLabel() {
+            const el = document.getElementById('cert-dd-label');
+            if (!el) return;
+            const total = Object.keys(certStructure).length;
+            el.textContent = !total || activeCerts.size === total ? 'ใบรับรอง: ทั้งหมด' : `ใบรับรอง (${activeCerts.size}/${total})`;
+        }
+        function placeCertToggles() {
+            const toggles = document.getElementById('cert-toggles');
+            const target = COMPACT_MQ.matches ? document.getElementById('cert-dd-panel') : document.getElementById('cert-row');
+            if (toggles && target && toggles.parentElement !== target) target.appendChild(toggles);
+            if (!COMPACT_MQ.matches) document.getElementById('cert-dd-panel').classList.add('hidden');
+        }
+        placeCertToggles();
+        if (COMPACT_MQ.addEventListener) COMPACT_MQ.addEventListener('change', placeCertToggles);
+        else if (COMPACT_MQ.addListener) COMPACT_MQ.addListener(placeCertToggles);
+        document.getElementById('cert-toggles').addEventListener('change', updateCertDdLabel);
 
         // 3. วาดหน้าจอ
         function renderDashboard() {
@@ -1855,7 +1928,7 @@
                         // แถว 4: Point
                         certHtml4 += `<th class="bg-white font-normal text-xs text-gray-600" data-colkey="${escAttr(colKey)}" style="${rightBorder} border-bottom: 2px solid #000;">${cred.point}</th>`;
                         // แถว 5: Requirement (สีเหลืองอ่อน)
-                        certHtml5 += `<th class="bg-yellow-header text-xs whitespace-normal header-seal" data-colkey="${escAttr(colKey)}" style="${rightBorder}"><div style="width:100%; overflow:hidden;">${cred.req}</div></th>`;
+                        certHtml5 += `<th class="bg-yellow-header text-xs whitespace-normal header-seal" data-colkey="${escAttr(colKey)}" style="${rightBorder}"><div class="req-text" style="width:100%; overflow:hidden;" title="${escAttr(String(cred.req).replace(/<[^>]*>/g, ' '))}">${cred.req}</div></th>`;
 
                         columnDefs.push({ colKey, width: 48 });
                     });
@@ -2063,6 +2136,7 @@
                 const newHeight = rowResizeState.startHeight + (e.clientY - rowResizeState.startY);
                 if (newHeight >= 60 && newHeight <= 900) { // ขั้นต่ำ/สูงสุดกันลากเพี้ยน
                     creditRowHeight = newHeight;
+                    creditRowUserSet = true;
                     applyCreditRowHeight(); // อัปเดต <style> เดียว มีผลกับทุกเซลล์ในแถวทันที ไม่ต้องไล่ set ทีละเซลล์
                 }
             }
@@ -2440,6 +2514,7 @@
         }
         elMsFilterBuBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleMsFilterPanel(elMsFilterBuPanel); });
         elMsFilterGroupBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleMsFilterPanel(elMsFilterGroupPanel); });
+        document.getElementById('cert-dd-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleMsFilterPanel(document.getElementById('cert-dd-panel')); });
         // คลิกภายใน Panel เอง (เช่นติ๊ก Checkbox) ไม่ควรทำให้ Panel ปิดจาก document listener ด้านล่าง
         elMsFilterBuPanel.addEventListener('click', (e) => e.stopPropagation());
         elMsFilterGroupPanel.addEventListener('click', (e) => e.stopPropagation());
@@ -3132,6 +3207,52 @@
             renderDocumentPage();
         });
         document.getElementById('doc-refresh').addEventListener('click', () => ensureDocumentData(true));
+
+        // Export หน้า Document — ใช้ชุดเอกสารเดียวกับที่เห็นบนจอ (ค้นหา / BU / ประเภท / ช่องที่คลิกจาก Matrix)
+        // ไม่ขึ้นกับมุมมองที่เปิดอยู่: ได้ทั้ง 3 Sheet เสมอ
+        function exportDocuments() {
+            const docs = filteredDocs();
+            if (!docs.length) { alert('ไม่มีเอกสารตามเงื่อนไขที่เลือก'); return; }
+            const products = groupDocsByProduct(docs);
+            const types = docTypesOrdered(docs);
+            const sorted = docs.slice().sort((a, b) =>
+                a.bu.localeCompare(b.bu) || a.group.localeCompare(b.group, ['th', 'en']) || a.typeCode.localeCompare(b.typeCode)
+            );
+            const wb = XLSX.utils.book_new();
+            const listSheet = XLSX.utils.json_to_sheet(sorted.map(d => ({
+                'BU': d.bu, 'สินค้า (Group Name)': d.group, 'ชื่อสินค้า [TH]': d.nameTH || '', 'ชื่อสินค้า [EN]': d.nameEN || '',
+                'SKU': d.sku || '', 'ประเภทเอกสาร': d.typeCode, 'ประเภทเอกสาร (เต็ม)': d.typeFull || '', 'ชื่อเอกสาร': d.docName || '',
+                'วันหมดอายุ': d.expiry || '', 'สถานะ': DOC_STATUS_LABEL[d.status] || '', 'URL': d.url || '', 'หมายเหตุ': d.remark || ''
+            })), { cellDates: true, dateNF: 'dd/mm/yyyy' });
+            listSheet['!cols'] = [6, 36, 30, 30, 18, 10, 30, 40, 12, 16, 40, 24].map(w => ({ wch: w }));
+            XLSX.utils.book_append_sheet(wb, listSheet, 'รายการเอกสาร');
+
+            const mx = XLSX.utils.json_to_sheet(products.map(p => {
+                const row = { 'BU': p.bu, 'สินค้า (Group Name)': p.group };
+                types.forEach(t => {
+                    const list = p.docs.filter(d => d.typeCode === t);
+                    row[t] = list.length ? `${list.length > 1 ? list.length : '✓'} ${DOC_STATUS_LABEL[worstStatus(list)]}` : '';
+                });
+                row['จำนวนเอกสาร'] = p.docs.length;
+                return row;
+            }));
+            mx['!cols'] = [{ wch: 6 }, { wch: 36 }, ...types.map(() => ({ wch: 16 })), { wch: 12 }];
+            XLSX.utils.book_append_sheet(wb, mx, 'Matrix ความครบถ้วน');
+
+            const sum = XLSX.utils.json_to_sheet(products.map(p => ({
+                'BU': p.bu, 'สินค้า (Group Name)': p.group, 'ชื่ออื่น': [...p.names].join(' · '), 'SKU': [...p.skus].join(', '),
+                'จำนวนเอกสาร': p.docs.length, 'ประเภทที่มี': [...new Set(p.docs.map(d => d.typeCode))].sort().join(', '),
+                'หมดอายุ': p.docs.filter(d => d.status === 'expired').length, 'ใกล้หมดอายุ': p.docs.filter(d => d.status === 'soon').length,
+                'ไม่มีลิงก์': p.docs.filter(d => !d.url).length
+            })));
+            sum['!cols'] = [6, 36, 40, 30, 12, 30, 10, 12, 10].map(w => ({ wch: w }));
+            XLSX.utils.book_append_sheet(wb, sum, 'สรุปตามสินค้า');
+
+            const d = new Date();
+            const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+            XLSX.writeFile(wb, `Documents_${stamp}.xlsx`);
+        }
+        document.getElementById('doc-export').addEventListener('click', exportDocuments);
         document.getElementById('doc-load-local').addEventListener('click', () => elDocFileInput.click());
         elDocFileInput.addEventListener('change', (e) => {
             const file = e.target.files[0];
@@ -4720,9 +4841,19 @@
             setStickyColumns();
         }
         function resetRowHeight() {
-            creditRowHeight = 250;
+            creditRowUserSet = false;
+            creditRowHeight = defaultCreditRowHeight();
             applyCreditRowHeight();
         }
+        // ย่อ/ขยายหน้าต่าง (หรือเปลี่ยน Zoom) → ปรับความสูงหัวแนวตั้งตามจอใหม่ ถ้าผู้ใช้ยังไม่ได้ลากปรับเอง
+        window.addEventListener('resize', debounce(() => {
+            if (creditRowUserSet) return;
+            const h = defaultCreditRowHeight();
+            if (h === creditRowHeight) return;
+            creditRowHeight = h;
+            applyCreditRowHeight();
+            forceStickyRepaint();
+        }, 200));
         document.getElementById('btn-reset-resize').addEventListener('click', () => {
             resetColumnWidths();
             resetRowHeight();
