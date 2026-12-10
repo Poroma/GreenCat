@@ -39,17 +39,26 @@
 ไฟล์ต้นทาง (Excel)                 หน้า Convert                Google Drive              เว็บ
 ─────────────────────             ─────────────              ────────────              ─────
 Product Data (แบบกว้าง)    ──►  โหมด Master        ──►   Master.xlsx        ──►  Main
-SCG Green Products Directory ──►  โหมด Linked Master ──►   Link Master.xlsx   ──►  Document / Health Check
-   (Sheet "Link เอกสาร")
+                                  (แก้บน Drive โดยตรง) ──►   Link Master.xlsx   ──►  Document / Health Check / Pop-up
 ```
+
+### Link Master รูปแบบใหม่ (ตั้งแต่ 10 ธ.ค. 2026)
+
+- Sheet **"Link Master"**: 1 แถว = BU × สินค้า × ประเภทเอกสาร ที่ Product Data ติ๊ก √ (สร้างจาก Product Data + Link เดิม)
+- คนกรอก/แก้ที่ไฟล์บน Drive โดยตรง: ชื่อไฟล์ + URL, **สถานะ Active / Inactive**, เหตุผลที่ Inactive, หมายเหตุ
+- เว็บใช้เฉพาะแถว **Active ที่มีไฟล์** · Active แต่ยังไม่มีไฟล์ = เอกสารที่ยังขาด (หน้า Document แสดงจำนวนที่หัวหน้า) · **Inactive ไม่นำมาใช้**
+- "อยู่ใน Product Data = No" (มี Link แต่ไม่ได้ติ๊ก) ถูกตั้งเป็น Inactive ให้อัตโนมัติ
+- **อัปเดตไฟล์ทั้งไฟล์ให้ใช้ Manage versions → Upload new version** ใน Drive (ID เดิม) ห้ามอัปโหลดเป็นไฟล์ใหม่
+- หน้า Convert โหมด Linked Master (รูปแบบเดิม) **บันทึกลง Drive ไม่ได้แล้ว** กันเขียนทับ Active/Inactive และ Link ที่กรอกไว้ — ยัง Save ลงเครื่องได้
+- เว็บยังอ่านไฟล์รูปแบบเดิม (Sheet "Link เอกสาร") ได้ ถ้าเปิดไฟล์เก่าจากปุ่ม "เปิดไฟล์จากเครื่อง"
 
 - เว็บอ่านไฟล์บน Drive ด้วย **File ID** (ไม่ใช่ชื่อไฟล์) จึงเปลี่ยนชื่อไฟล์บน Drive ได้ แต่ **ห้ามลบแล้วอัปโหลดใหม่** เพราะ ID จะเปลี่ยน
 - ไฟล์บน Drive ต้องแชร์เป็น **Anyone with the link: Viewer**
 
 ### วิธีอัปเดตข้อมูล
 
-1. เปิดหน้า [Convert](https://poroma.github.io/GreenCat/Convert/) แล้วเลือกโหมด (Master หรือ Linked Master)
-2. เลือกไฟล์ต้นทางจากเครื่อง ระบบเลือก Sheet ให้อัตโนมัติ ("Product Data" หรือ "Link เอกสาร")
+1. เปิดหน้า [Convert](https://poroma.github.io/GreenCat/Convert/) โหมด Master (Link Master แก้บน Drive โดยตรง — ดูด้านบน)
+2. เลือกไฟล์ต้นทางจากเครื่อง ระบบเลือก Sheet "Product Data" ให้อัตโนมัติ
 3. ตรวจตัวเลขสรุป แล้วกด **Save ลง Google Drive** (ต้อง Login Google บัญชีที่มีสิทธิ์แก้ไขไฟล์)
 4. ผู้ใช้จะเห็นข้อมูลใหม่ในการเปิดเว็บครั้งถัดไป (ดูหัวข้อ Cache)
 
@@ -59,7 +68,7 @@ SCG Green Products Directory ──►  โหมด Linked Master ──►   L
 
 ตาราง Main (Master.xlsx) กับ Link Master ใช้รหัส BU ต่างกัน (เช่น SCG ↔ CGS, SCG Roof ↔ ROOF) จึงจับคู่ด้วย **ชื่อสินค้า**:
 
-1. ชื่อในคอลัมน์ "Products" ตรงกับ Group Name หรือ [TH]/[EN] Product Name ใน Link Master (ไม่สนตัวพิมพ์เล็ก-ใหญ่/ช่องว่าง)
+1. ชื่อในคอลัมน์ "Products" ตรงกับชื่อสินค้า (คอลัมน์ Products) หรือ [TH]/[EN] Display Name ใน Link Master (ไม่สนตัวพิมพ์เล็ก-ใหญ่/ช่องว่าง)
 2. ถ้าไม่ตรง: ตัดข้อความในวงเล็บออกแล้วเทียบใหม่ (เช่น "สกิมโคท... (สีเทา)" และ "(สีขาว)" → แสดงทั้งสองชุด)
 3. ถ้ายังไม่ตรง: ยอมให้ต่างกัน 1 คำ คือมีคำเกินมา 1 คำ (เช่น "DECAAR") หรือเป็นคำเดียวกันคนละภาษา ไทย ↔ อังกฤษ (เช่น "เดคาร์" ↔ "DECAAR") **ไม่ยอมให้ต่างกันที่คำซึ่งมีตัวเลข** กันจับผิดรุ่น/ขนาด
 
