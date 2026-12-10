@@ -184,7 +184,7 @@
       <label class="mode-card">
         <input type="radio" name="convertMode" value="linked">
         <span class="mode-name">Linked Master</span>
-        <span class="mode-desc">Sheet "Link เอกสาร" → รายการเอกสารของสินค้า (ใช้ในหน้า Document) แปลงแบบเดียวกับ Power Query ในไฟล์ Product Mapping</span>
+        <span class="mode-desc">Sheet "Link เอกสาร" → รายการเอกสารของสินค้า (รูปแบบเดิม) — Save ลงเครื่องได้อย่างเดียว เพราะ Link Master บน Drive เป็นรูปแบบใหม่ที่แก้บน Drive โดยตรงแล้ว</span>
         <span class="mode-file">→ Linked Master.xlsx</span>
       </label>
     </div>
@@ -586,9 +586,12 @@ function buildLinkedWorkbook(result) {
 // ============================================================================
 const GOOGLE_OAUTH_CLIENT_ID = "356081706685-1t4c8mumsvnq5u3qbo6hm5g6ub4uj63r.apps.googleusercontent.com";
 const MASTER_DRIVE_FILE_ID = "1kRJaUJiaA3NmBwj48IcKWhs4Fqs2I_hg";
-// File ID ของไฟล์ Linked Master บน Google Drive ("Link Master.xlsx" — ต้องเป็น .xlsx ไม่แปลงเป็น Google Sheets,
+// File ID ของไฟล์ Link Master บน Google Drive ("Link Master.xlsx" รูปแบบใหม่ มีคอลัมน์ สถานะ Active/Inactive — ต้องเป็น .xlsx
 // แชร์ Anyone with the link: Viewer) — ถ้าเปลี่ยนไฟล์ ต้องแก้ค่าเดียวกันที่ LINKED_DRIVE_FILE_ID ใน ../index.html ด้วย
-const LINKED_DRIVE_FILE_ID = "1uPABIAxwXlKCWoCCqLmUUvLCe897_rj8";
+const LINKED_DRIVE_FILE_ID = "1eKrACeoWriyWRKC1dLk8QmuycPLQmVX7";
+// ไฟล์บน Drive เป็นรูปแบบใหม่ที่คนกรอก Link / Active ไว้ — ห้ามเขียนทับด้วยผลของโหมดนี้ (รูปแบบเดิม "Link เอกสาร")
+// ไม่งั้น Active/Inactive และ Link ที่กรอกไว้จะหายทั้งหมด · โหมดนี้ใช้ได้แค่ "Save ลงเครื่อง" จนกว่าจะมีโหมดสร้าง Link Master ใหม่
+const LINKED_DRIVE_SAVE_BLOCKED = true;
 
 const MODES = {
   master: {
@@ -865,6 +868,10 @@ async function uploadResultToDrive(accessToken, fileId, wb) {
 saveDriveBtn.addEventListener("click", () => {
   if (!lastResult) return;
   const m = mode();
+  if (m.driveFileId === LINKED_DRIVE_FILE_ID && LINKED_DRIVE_SAVE_BLOCKED) {
+    showMsg(driveSaveMsg, "error", "ปิดการบันทึกโหมดนี้ลง Drive แล้ว — Link Master บน Drive เป็นรูปแบบใหม่ (มีสถานะ Active/Inactive) ให้แก้ Link / สถานะที่ไฟล์บน Drive โดยตรง การเขียนทับด้วยรูปแบบเดิมจะทำให้ข้อมูลที่กรอกไว้หาย (ยังกด \"Save ลงเครื่อง\" ได้ตามปกติ)");
+    return;
+  }
   if (!m.driveFileId) {
     showMsg(driveSaveMsg, "error", `ยังไม่ได้ตั้งค่าไฟล์ ${m.driveFileName} บน Google Drive — ให้กด "Save ลงเครื่อง" แล้วอัปโหลดไฟล์ขึ้น Drive ตั้งแชร์ Anyone with the link: Viewer จากนั้นใส่ File ID ที่ LINKED_DRIVE_FILE_ID ในโค้ด (Convert/index.html และ index.html)`);
     return;

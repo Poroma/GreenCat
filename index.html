@@ -1188,10 +1188,11 @@
         // ถ้าเคย Login ค้าง session ไว้) ไม่งั้นจะชน Temporal Dead Zone ของ const พังตั้งแต่โหลดหน้าแรก
         const GOOGLE_API_KEY = 'AIzaSyA40JDSQZfoaMOmHLfw_SxHdt0aXQX9T7k';
         const DRIVE_FILE_ID = '1kRJaUJiaA3NmBwj48IcKWhs4Fqs2I_hg';
-        // File ID ของไฟล์ Linked Master บน Google Drive ("Link Master.xlsx" — แชร์ Anyone with the link: Viewer)
-        // อัปเดตไฟล์ได้จากหน้า Convert โหมด Linked Master — ถ้าเปลี่ยนไฟล์ ต้องแก้ค่าเดียวกันที่ Convert/index.html ด้วย
-        // ถ้าตั้งเป็น '' หน้า Document จะแสดงข้อมูลตัวอย่าง (Mock) แทน
-        const LINKED_DRIVE_FILE_ID = '1uPABIAxwXlKCWoCCqLmUUvLCe897_rj8';
+        // File ID ของไฟล์ Link Master บน Google Drive ("Link Master.xlsx" รูปแบบใหม่: Sheet "Link Master" มีคอลัมน์ สถานะ Active/Inactive
+        // — แก้ข้อมูลที่ไฟล์บน Drive ได้โดยตรง · ต้องเป็นไฟล์ .xlsx แชร์ Anyone with the link: Viewer)
+        // ถ้าเปลี่ยนไฟล์ ต้องแก้ค่าเดียวกันที่ Convert/index.html ด้วย · ถ้าตั้งเป็น '' หน้า Document จะแสดงข้อมูลตัวอย่าง (Mock) แทน
+        // (ไฟล์รูปแบบเดิม Sheet "Link เอกสาร" ID 1uPABIAxwXlKCWoCCqLmUUvLCe897_rj8 — ตัวอ่านยังรองรับอยู่)
+        const LINKED_DRIVE_FILE_ID = '1eKrACeoWriyWRKC1dLk8QmuycPLQmVX7';
 
         // ============================================================================
         // จำไฟล์จาก Google Drive ไว้ในเบราว์เซอร์ (IndexedDB) — เปิดหน้าครั้งถัดไปแสดงข้อมูลที่จำไว้ทันที
@@ -1403,6 +1404,7 @@
         const inDocScope = bu => !gateDocScope || gateDocScope.includes(String(bu || '').trim().toUpperCase());
         // เก็บเอกสารทั้งไฟล์ไว้ที่ docState.allDocs (ใช้จับคู่ชื่อ) แล้วกรองตามสิทธิ์ลง docState.docs
         function setAllDocs(all) {
+            docState.lmMeta = all.meta || null; // สรุปแถวของ Link Master รูปแบบใหม่ (Active / Inactive / ยังไม่มีไฟล์)
             docState.allDocs = all;
             docState.docs = scopeDocs(all);
         }
@@ -2900,6 +2902,7 @@
         // อ่านไฟล์ Linked Master (หรือ Product Mapping.xlsx ซึ่ง Format เดียวกัน) — หาคอลัมน์จากหัวคอลัมน์ ไม่ยึดตำแหน่ง
         function parseLinkedMasterBuffer(buffer) {
             const wb = XLSX.read(buffer, { type: 'array' });
+            if (wb.Sheets['Link Master']) return parseLinkMasterV2(wb.Sheets['Link Master']);
             const sheet = wb.Sheets['Link เอกสาร'] || wb.Sheets[wb.SheetNames[0]];
             if (!sheet || !sheet['!ref']) throw new Error('ไฟล์ว่าง ไม่พบข้อมูล');
             const range = XLSX.utils.decode_range(sheet['!ref']);
@@ -2946,6 +2949,52 @@
                     raw: { docName: rawStr(r, C.link) || rawStr(r, C.docName), group: rawStr(r, C.group), nameTH: rawStr(r, C.nameTH) }
                 }));
             }
+            return docs;
+        }
+
+        // Link Master รูปแบบใหม่: 1 แถว = BU × Products × ประเภทเอกสาร (สร้างจากการติ๊ก √ ใน Product Data)
+        //   - สถานะ Inactive → ไม่นำมาใช้เลย (ติ๊กผิด / ไม่อยู่ใน Product Data แล้ว)
+        //   - Active แต่ยังไม่มีไฟล์ (ชื่อไฟล์ + URL ว่าง) = เอกสารที่ยังขาด → ไม่แสดงเป็นเอกสาร นับไว้ใน docState.lmMeta
+        //   - URL อ่านจาก Hyperlink ในช่อง URL / ชื่อไฟล์ หรือข้อความที่ขึ้นต้นด้วย http
+        function parseLinkMasterV2(sheet) {
+            if (!sheet['!ref']) throw new Error('ไฟล์ว่าง ไม่พบข้อมูล');
+            const range = XLSX.utils.decode_range(sheet['!ref']);
+            const cellAt = (r, c) => c < 0 ? null : sheet[XLSX.utils.encode_cell({ r, c })];
+            const rawStr = (r, c) => { const cell = cellAt(r, c); return !cell || cell.t === 'e' || cell.v == null ? '' : String(cell.v); };
+            const str = (r, c) => rawStr(r, c).trim();
+            const link = (r, c) => { const cell = cellAt(r, c); return cell && cell.l && cell.l.Target ? String(cell.l.Target).replace(/&amp;/g, '&') : ''; };
+            const headers = [];
+            for (let c = range.s.c; c <= range.e.c; c++) headers.push(str(range.s.r, c).replace(/\s+/g, ' '));
+            const col = name => { const i = headers.indexOf(name); return i < 0 ? -1 : range.s.c + i; };
+            const C = {
+                status: col('สถานะ'), bu: col('BU'), product: col('Products'), typeCode: col('ประเภทเอกสาร'), typeFull: col('ประเภทเอกสาร (เต็ม)'),
+                sku: col('SKU Mat Code'), greenCode: col('Green Cat. Code'), nameTH: col('[TH] Display Name'), nameEN: col('[EN] Display Name'),
+                file: col('ชื่อไฟล์'), url: col('URL'), remark: col('หมายเหตุ')
+            };
+            if (C.product < 0 || C.typeCode < 0 || (C.file < 0 && C.url < 0)) {
+                throw new Error('Sheet "Link Master" ไม่มีคอลัมน์ Products / ประเภทเอกสาร / ชื่อไฟล์ — ตรวจหัวคอลัมน์แถวแรก');
+            }
+            const meta = { format: 'v2', rows: 0, active: 0, inactive: 0, missing: 0 };
+            const docs = [];
+            for (let r = range.s.r + 1; r <= range.e.r; r++) {
+                const product = str(r, C.product);
+                if (!product) continue;
+                meta.rows++;
+                if (/^inactive$/i.test(str(r, C.status))) { meta.inactive++; continue; }
+                meta.active++;
+                const urlText = str(r, C.url);
+                const url = link(r, C.url) || (/^https?:\/\//i.test(urlText) ? urlText : '') || link(r, C.file);
+                const file = str(r, C.file);
+                if (!file && !url) { meta.missing++; continue; }
+                docs.push(makeDoc({
+                    typeCode: str(r, C.typeCode), typeFull: str(r, C.typeFull), bu: str(r, C.bu), group: product,
+                    sku: str(r, C.sku), greenCode: str(r, C.greenCode), nameTH: str(r, C.nameTH), nameEN: str(r, C.nameEN),
+                    remark: str(r, C.remark), docName: file || url, url,
+                    row: r + 1,
+                    raw: { docName: rawStr(r, C.file) || url, group: rawStr(r, C.product), nameTH: rawStr(r, C.nameTH) }
+                }));
+            }
+            docs.meta = meta;
             return docs;
         }
 
@@ -3107,7 +3156,9 @@
         function renderDocumentPage() {
             const s = docState.source;
             elDocSource.className = `doc-source ${s.kind}`;
-            elDocSource.textContent = gateDocScope ? `${s.label} · ${docScopeLabel()}` : s.label;
+            const lm = docState.lmMeta;
+            const lmText = lm && !gateDocScope ? ` · Active ${lm.active.toLocaleString()} แถว (มีไฟล์ ${(lm.active - lm.missing).toLocaleString()} · ยังไม่มี ${lm.missing.toLocaleString()}) · Inactive ${lm.inactive.toLocaleString()}` : '';
+            elDocSource.textContent = (gateDocScope ? `${s.label} · ${docScopeLabel()}` : s.label) + lmText;
             document.querySelectorAll('[data-doc-view]').forEach(b => {
                 const on = b.dataset.docView === docState.view;
                 b.classList.toggle('active', on);
