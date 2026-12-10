@@ -6,6 +6,8 @@
 <link rel="icon" type="image/png" href="../GreenChoice_New.png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<!-- กติการวม Master × Link Master (ไฟล์เดียวกับหน้าเว็บหลัก) -->
+<script src="../linkmaster.js"></script>
 <style>
   :root{
     --bg: #F6F6F3;
@@ -183,9 +185,9 @@
       </label>
       <label class="mode-card">
         <input type="radio" name="convertMode" value="linked">
-        <span class="mode-name">Linked Master</span>
-        <span class="mode-desc">Sheet "Link เอกสาร" → รายการเอกสารของสินค้า (รูปแบบเดิม) — Save ลงเครื่องได้อย่างเดียว เพราะ Link Master บน Drive เป็นรูปแบบใหม่ที่แก้บน Drive โดยตรงแล้ว</span>
-        <span class="mode-file">→ Linked Master.xlsx</span>
+        <span class="mode-name">Link Master</span>
+        <span class="mode-desc">ไฟล์ที่ Export จากหน้า Document แล้วแก้ Link / สถานะ → ตรวจกับ Master + ไฟล์บน Drive ก่อนบันทึก (แก้เฉพาะคู่ สินค้า × ประเภท ที่อยู่ในไฟล์)</span>
+        <span class="mode-file">→ Link Master.xlsx</span>
       </label>
     </div>
   </div>
@@ -427,158 +429,6 @@ function extractRecords(sheet) {
 }
 
 // ============================================================================
-// LINKED MASTER TRANSFORM START
-// แปลง Sheet "Link เอกสาร" ให้ได้ผลแบบเดียวกับ Power Query "Link เอกสาร" ในไฟล์ Product Mapping.xlsx ทุกขั้น:
-//   Source        = Excel.Workbook(...){[Item="Link เอกสาร",Kind="Sheet"]}[Data]
-//   Table.Skip(1)                           → ตัดแถวแรก ("* ข้อมูลที่จำเป็นต้องกรอก") ทิ้ง
-//   Table.PromoteHeaders(PromoteAllScalars) → แถวถัดไปเป็นหัวคอลัมน์ (ช่องหัวที่ว่าง = "ColumnN" ตามตำแหน่ง)
-//   RenameColumns "Column1" → "ประเภทเอกสาร" + ChangeType เป็น text
-//   SelectRows    → เก็บเฉพาะแถวที่ Link ไม่ว่าง, Link ไม่ใช่ " " และ Group Name ไม่ว่าง
-// แล้วเติม 2 คอลัมน์ท้าย "ชื่อเอกสาร" + "URL" ให้ได้ Format เดียวกับ Product Mapping.xlsx
-// (Power Query อ่าน Hyperlink ในเซลล์ไม่ได้ ในไฟล์เดิม 2 คอลัมน์นี้จึงต้องเติมเองด้วยมือ และพบว่าบางแถว
-//  เลื่อนไม่ตรงกับ Link แล้ว — ที่นี่อ่าน URL จาก Hyperlink ที่ฝังในเซลล์ Link ของแถวเดียวกันโดยตรง จึงตรงกันเสมอ)
-// ============================================================================
-const LINKED_SOURCE_SHEET = "Link เอกสาร";
-const LINKED_LINK_HEADER = "Link*\n(เอกสารใน SharePoint Site 'CBM_CPAC_Products Documentation')";
-const LINKED_GROUP_HEADER = "Group Name (Products)*\n(เลือกจาก drop down)";
-const LINKED_TYPE_HEADER = "ประเภทเอกสาร";
-const LINKED_DOCNAME_HEADER = "ชื่อเอกสาร";
-const LINKED_URL_HEADER = "URL";
-
-// ค่าดิบของเซลล์แบบ Power Query: ไม่ trim (เช่นชื่อสินค้าที่มีวรรคท้ายก็คงไว้), เซลล์ว่าง = null
-// เซลล์ Error (เช่น #N/A จาก VLOOKUP ในคอลัมน์ A) ให้เป็น null และนับไว้แจ้งเตือน
-function linkedCell(sheet, r, c, counters) {
-  const cell = sheet[XLSX.utils.encode_cell({ r, c })];
-  if (!cell || cell.v === undefined || cell.v === null) return null;
-  if (cell.t === "e") { if (counters) counters.errorCells++; return null; }
-  return cell.v;
-}
-
-// SheetJS 0.18.5 คืนค่า Hyperlink Target แบบยังไม่ถอดรหัส XML (เช่น "&amp;" แทน "&") ทำให้ URL ของ SharePoint
-// ที่มี ?d=...&csf=1&web=1 ใช้งานไม่ได้ ต้องถอดรหัสเองก่อนใช้
-function decodeXmlEntities(s) {
-  return s.replace(/&(amp|lt|gt|quot|apos|#x[0-9a-f]+|#\d+);/gi, (m, e) => {
-    const k = e.toLowerCase();
-    if (k === "amp") return "&";
-    if (k === "lt") return "<";
-    if (k === "gt") return ">";
-    if (k === "quot") return '"';
-    if (k === "apos") return "'";
-    const code = k.startsWith("#x") ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10);
-    return Number.isFinite(code) ? String.fromCodePoint(code) : m;
-  });
-}
-
-// Table.PromoteHeaders: หัวที่ว่างใช้ชื่อเดิม "ColumnN", หัวซ้ำต่อท้าย _1, _2, ...
-function pqPromoteHeaders(values, firstColIndex) {
-  const used = new Set();
-  return values.map((v, i) => {
-    const base = (v === null || v === "") ? `Column${firstColIndex + i + 1}` : String(v).replace(/\r\n/g, "\n");
-    let name = base, n = 1;
-    while (used.has(name)) name = `${base}_${n++}`;
-    used.add(name);
-    return name;
-  });
-}
-
-// หาคอลัมน์ตามชื่อเป๊ะก่อน ถ้าไม่เจอค่อยเทียบแบบไม่สนช่องว่าง/ขึ้นบรรทัด (กันหัวคอลัมน์ถูกแก้ขึ้นบรรทัดนิดหน่อย)
-function findLinkedHeader(headers, exactName, prefix) {
-  const exact = headers.indexOf(exactName);
-  if (exact >= 0) return exact;
-  const norm = s => s.replace(/\s+/g, "");
-  return headers.findIndex(h => norm(h).startsWith(norm(prefix)));
-}
-
-function transformLinkedMaster(sheet) {
-  if (!sheet || !sheet["!ref"]) throw new Error(`ไม่พบข้อมูลใน Sheet "${LINKED_SOURCE_SHEET}"`);
-  const range = XLSX.utils.decode_range(sheet["!ref"]);
-  const counters = { errorCells: 0 };
-
-  // Power Query ไม่นับคอลัมน์ท้ายตารางที่ว่างทั้งคอลัมน์ (เช่นคอลัมน์ L ในไฟล์ต้นทางที่มีแค่ Format ไม่มีค่า)
-  let lastCol = range.s.c;
-  for (let c = range.e.c; c >= range.s.c; c--) {
-    let hasValue = false;
-    for (let r = range.s.r; r <= range.e.r && !hasValue; r++) {
-      if (linkedCell(sheet, r, c) !== null) hasValue = true;
-    }
-    if (hasValue) { lastCol = c; break; }
-  }
-  const cols = [];
-  for (let c = range.s.c; c <= lastCol; c++) cols.push(c);
-
-  const headerRow = range.s.r + 1; // Table.Skip(1) แล้ว PromoteHeaders แถวถัดไป
-  if (headerRow > range.e.r) throw new Error('Sheet นี้มีข้อมูลไม่ถึง 2 แถว ไม่น่าใช่ Sheet "Link เอกสาร"');
-  const headers = pqPromoteHeaders(cols.map(c => linkedCell(sheet, headerRow, c)), range.s.c);
-
-  const col1 = headers.indexOf("Column1");
-  if (col1 >= 0) headers[col1] = LINKED_TYPE_HEADER;
-  const typeIdx = headers.indexOf(LINKED_TYPE_HEADER);
-
-  const linkIdx = findLinkedHeader(headers, LINKED_LINK_HEADER, "Link*");
-  const groupIdx = findLinkedHeader(headers, LINKED_GROUP_HEADER, "Group Name (Products)");
-  if (linkIdx < 0 || groupIdx < 0) {
-    throw new Error('ไม่พบคอลัมน์ "Link*" หรือ "Group Name (Products)*" ในแถวที่ 2 ของ Sheet — Power Query เดิมก็จะ Refresh ไม่ผ่านเช่นกัน กรุณาตรวจสอบหัวคอลัมน์ในไฟล์ต้นทาง');
-  }
-
-  // คอลัมน์ "ชื่อเอกสาร"/"URL" เผื่ออนาคตไฟล์ต้นทางมีคอลัมน์ชื่อนี้อยู่แล้ว ให้เขียนทับค่าเดิม ไม่สร้างซ้ำ
-  const outHeaders = headers.slice();
-  let docNameIdx = outHeaders.indexOf(LINKED_DOCNAME_HEADER);
-  if (docNameIdx < 0) { outHeaders.push(LINKED_DOCNAME_HEADER); docNameIdx = outHeaders.length - 1; }
-  let urlIdx = outHeaders.indexOf(LINKED_URL_HEADER);
-  if (urlIdx < 0) { outHeaders.push(LINKED_URL_HEADER); urlIdx = outHeaders.length - 1; }
-
-  const stats = { sourceRows: 0, skippedNoLink: 0, skippedNoGroup: 0, withUrl: 0, typeCounts: {} };
-  const rows = [];
-  for (let r = headerRow + 1; r <= range.e.r; r++) {
-    // นับเซลล์ Error เฉพาะแถวที่ผ่าน Filter (แถวที่ถูกตัดทิ้งมี #N/A จาก VLOOKUP อยู่เยอะ แต่ไม่กระทบผลลัพธ์)
-    const rowCounter = { errorCells: 0 };
-    const values = cols.map(c => linkedCell(sheet, r, c, rowCounter));
-    if (values.every(v => v === null)) continue; // แถวว่างล้วน (ยังไงก็ถูก Filter ทิ้งอยู่แล้ว ไม่นับเป็นแถวข้อมูล)
-    stats.sourceRows++;
-
-    if (typeIdx >= 0 && values[typeIdx] !== null) values[typeIdx] = String(values[typeIdx]); // ChangeType → text
-
-    const link = values[linkIdx];
-    if (link === null || link === " ") { stats.skippedNoLink++; continue; }
-    if (values[groupIdx] === null) { stats.skippedNoGroup++; continue; }
-
-    const linkCell = sheet[XLSX.utils.encode_cell({ r, c: cols[linkIdx] })];
-    const linkText = String(link);
-    let url = linkCell && linkCell.l && linkCell.l.Target ? decodeXmlEntities(String(linkCell.l.Target)) : null;
-    if (!url && /^https?:\/\//i.test(linkText.trim())) url = linkText.trim();
-    if (url && !/^https?:\/\//i.test(url)) url = null; // ลิงก์ภายในไฟล์ (#Sheet!A1) ไม่ใช่ URL เอกสาร
-
-    const out = values.slice();
-    while (out.length < outHeaders.length) out.push(null);
-    out[docNameIdx] = linkText;
-    out[urlIdx] = url;
-    if (url) stats.withUrl++;
-    counters.errorCells += rowCounter.errorCells;
-
-    const typeKey = (typeIdx >= 0 && out[typeIdx]) || "(ไม่ระบุประเภท)";
-    stats.typeCounts[typeKey] = (stats.typeCounts[typeKey] || 0) + 1;
-    rows.push(out);
-  }
-
-  const groups = new Set(rows.map(r => r[groupIdx]));
-  return { headers: outHeaders, rows, stats, errorCells: counters.errorCells, groupCount: groups.size, urlIdx };
-}
-
-function buildLinkedWorkbook(result) {
-  const ws = XLSX.utils.aoa_to_sheet([result.headers, ...result.rows]);
-  // ใส่ Hyperlink ให้คอลัมน์ URL ด้วย เปิดใน Excel แล้วคลิกได้ทันที
-  result.rows.forEach((row, i) => {
-    const url = row[result.urlIdx];
-    if (!url) return;
-    const cell = ws[XLSX.utils.encode_cell({ r: i + 1, c: result.urlIdx })];
-    if (cell) cell.l = { Target: url };
-  });
-  ws["!cols"] = result.headers.map(h => ({ wch: h === LINKED_URL_HEADER ? 50 : Math.min(40, Math.max(10, String(h).split("\n")[0].length + 2)) }));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, LINKED_SOURCE_SHEET);
-  return wb;
-}
-// LINKED MASTER TRANSFORM END
 // ============================================================================
 
 // ============================================================================
@@ -589,9 +439,75 @@ const MASTER_DRIVE_FILE_ID = "1kRJaUJiaA3NmBwj48IcKWhs4Fqs2I_hg";
 // File ID ของไฟล์ Link Master บน Google Drive ("Link Master.xlsx" รูปแบบใหม่ มีคอลัมน์ สถานะ Active/Inactive — ต้องเป็น .xlsx
 // แชร์ Anyone with the link: Viewer) — ถ้าเปลี่ยนไฟล์ ต้องแก้ค่าเดียวกันที่ LINKED_DRIVE_FILE_ID ใน ../index.html ด้วย
 const LINKED_DRIVE_FILE_ID = "1eKrACeoWriyWRKC1dLk8QmuycPLQmVX7";
-// ไฟล์บน Drive เป็นรูปแบบใหม่ที่คนกรอก Link / Active ไว้ — ห้ามเขียนทับด้วยผลของโหมดนี้ (รูปแบบเดิม "Link เอกสาร")
-// ไม่งั้น Active/Inactive และ Link ที่กรอกไว้จะหายทั้งหมด · โหมดนี้ใช้ได้แค่ "Save ลงเครื่อง" จนกว่าจะมีโหมดสร้าง Link Master ใหม่
-const LINKED_DRIVE_SAVE_BLOCKED = true;
+// API Key สำหรับอ่านไฟล์บน Drive ที่แชร์ Anyone with the link (ค่าเดียวกับ GOOGLE_API_KEY ใน ../index.html)
+const GOOGLE_API_KEY = "AIzaSyA40JDSQZfoaMOmHLfw_SxHdt0aXQX9T7k";
+
+async function driveGet(fileId) {
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&key=${GOOGLE_API_KEY}&_=${Date.now()}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`อ่านไฟล์บน Google Drive ไม่สำเร็จ (HTTP ${res.status})`);
+  return res.arrayBuffer();
+}
+async function driveTime(fileId) {
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=modifiedTime&key=${GOOGLE_API_KEY}&_=${Date.now()}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`อ่านข้อมูลไฟล์บน Google Drive ไม่สำเร็จ (HTTP ${res.status})`);
+  return (await res.json()).modifiedTime;
+}
+
+// โหมด Link Master: ไฟล์ที่อัปโหลด + Link Master บน Drive + Master.xlsx บน Drive → ตรวจ → รวม → ไฟล์ใหม่
+//   แก้ทีละ Key (ชื่อสินค้า + ประเภทเอกสาร): Key ที่อยู่ในไฟล์อัปโหลด แทนแถวของ Key นั้นบน Drive ทั้งหมด · Key อื่นคงเดิม
+//   แล้วรวมกับ Master ด้วยกติกาเดียวกับหน้าเว็บ (linkmaster.js) — Errors = บันทึกไม่ได้ · Warnings = ต้องกดยืนยันก่อนบันทึก
+async function convertLinkMaster(sheet) {
+  const LM = window.LinkMaster;
+  if (!LM) throw new Error("โหลด linkmaster.js ไม่สำเร็จ");
+  const upload = LM.readSheet(XLSX, sheet);
+  if (!upload.length) throw new Error(`ไม่พบแถวข้อมูลใน Sheet "${LM.SHEET}"`);
+  const [mBuf, lBuf, masterTime, linkTime] = await Promise.all([
+    driveGet(MASTER_DRIVE_FILE_ID), driveGet(LINKED_DRIVE_FILE_ID), driveTime(MASTER_DRIVE_FILE_ID), driveTime(LINKED_DRIVE_FILE_ID)
+  ]);
+  const required = LM.buildRequired(LM.masterRows(XLSX, XLSX.read(mBuf, { type: "array" })));
+  const lwb = XLSX.read(lBuf, { type: "array" });
+  if (!lwb.Sheets[LM.SHEET]) throw new Error(`Link Master บน Drive ไม่มี Sheet "${LM.SHEET}" — ตรวจไฟล์บน Drive ก่อน`);
+  const drive = LM.readSheet(XLSX, lwb.Sheets[LM.SHEET]);
+  const check = LM.validate(upload, drive, required);
+  const patched = LM.patch(drive, upload);
+  const merged = LM.merge(required, patched.rows);
+  const before = LM.merge(required, drive).stats;
+  const s = merged.stats;
+  const changed = merged.rows.filter(r => patched.keys.has(LM.keyOf(r.product, r.type)));
+  const toRow = r => LM.HEADERS.map(h => ({
+    "สถานะ": r.status, "BU": r.bu, "Product Group": r.group, "Category": r.cat, "Products": r.product, "ประเภทเอกสาร": r.type,
+    "ประเภทเอกสาร (เต็ม)": r.typeFull, "ต้องใช้กับ (Credit)": r.credits, "ที่มา": r.source, "อยู่ใน Product Data": r.inPD,
+    "SKU Mat Code": r.sku, "Green Cat. Code": r.greenCode, "[TH] Display Name": r.nameTH, "[EN] Display Name": r.nameEN,
+    "ชื่อไฟล์": r.file, "URL": r.url, "วันหมดอายุ": r.expiry ? r.expiry.toLocaleDateString("th-TH") : "", "สถานะเอกสาร": "",
+    "เหตุผลที่ Inactive": r.reason, "หมายเหตุ": r.remark, "Key": r.key
+  })[h]);
+  const lines = [
+    `ไฟล์ที่อัปโหลด: ${upload.length} แถว · ${check.keys} คู่ สินค้า × ประเภท (แทนที่เฉพาะคู่เหล่านี้บน Drive)`,
+    `ลิงก์ใหม่ ${check.added.length} · ลิงก์ที่จะถูกลบ ${check.removed.length}`,
+    `หลังรวมกับ Master: ${s.rows} แถว · Active ${s.active} (มีไฟล์ ${s.withFile} · ยังไม่มี ${s.missing}) · Inactive ${s.inactive}`,
+    `เดิมบน Drive: Active มีไฟล์ ${before.withFile} · ยังไม่มี ${before.missing}`,
+    "",
+    check.errors.length ? `❌ Errors ${check.errors.length} รายการ (ต้องแก้ก่อนบันทึก):` : "✅ ไม่มี Error",
+    ...check.errors.map(e => `   ${e}`),
+    "",
+    check.warnings.length ? `⚠️ Warnings ${check.warnings.length} รายการ (บันทึกได้ แต่ต้องกดยืนยัน):` : "✅ ไม่มี Warning",
+    ...check.warnings.map(w => `   ${w}`)
+  ];
+  return {
+    headers: LM.HEADERS,
+    rows: changed.map(toRow),
+    stats: [check.keys, `+${check.added.length} / −${check.removed.length}`, s.rows],
+    detailsText: lines.join("\n"),
+    warning: check.errors.length ? `พบ Error ${check.errors.length} รายการ — บันทึกลง Drive ไม่ได้จนกว่าจะแก้ไฟล์ (ดูรายละเอียดด้านล่าง)`
+      : check.warnings.length ? `พบ Warning ${check.warnings.length} รายการ — ตรวจรายละเอียดด้านล่างก่อนบันทึก` : null,
+    errors: check.errors,
+    confirmText: check.warnings.length || check.removed.length
+      ? `ยืนยันบันทึก Link Master ลง Google Drive?\n\n• แก้ ${check.keys} คู่ สินค้า × ประเภท\n• ลิงก์ใหม่ ${check.added.length} · ลิงก์ที่จะถูกลบ ${check.removed.length}\n• Warnings ${check.warnings.length} รายการ (ดูในหน้านี้)`
+      : `ยืนยันบันทึก Link Master ลง Google Drive?\n\n• แก้ ${check.keys} คู่ สินค้า × ประเภท · ลิงก์ใหม่ ${check.added.length}`,
+    driveModifiedTime: linkTime,
+    buildWorkbook: () => LM.buildWorkbook(XLSX, merged.rows, { admin: true, required, meta: { masterTime, linkTime: Date.now() } })
+  };
+}
 
 const MODES = {
   master: {
@@ -620,43 +536,17 @@ const MODES = {
     }
   },
   linked: {
-    title: "Linked Master Converter",
-    desc: "แปลง Sheet \"Link เอกสาร\" ในไฟล์ SCG Green Products Directory ให้เป็นรายการเอกสารของสินค้า ด้วยขั้นตอนเดียวกับ Power Query ในไฟล์ Product Mapping.xlsx พร้อมดึง URL จาก Hyperlink ในเซลล์ Link ให้อัตโนมัติ",
-    uploadSub: "ไฟล์ \"SCG Green Products Directory\" (.xlsx) ที่มี Sheet \"Link เอกสาร\"",
-    defaultSheet: LINKED_SOURCE_SHEET,
+    title: "Link Master — อัปโหลด Link ที่แก้แล้ว",
+    desc: "อัปโหลดไฟล์ Link Master ที่ Export จากหน้า Document (หรือ Export Admin) แล้วแก้ชื่อไฟล์ / URL / สถานะ Active-Inactive — ระบบตรวจกับ Master.xlsx และ Link Master บน Drive ก่อน แล้วรวมด้วยกติกาเดียวกับหน้าเว็บ",
+    uploadSub: "ไฟล์ .xlsx ที่มี Sheet \"Link Master\" (แก้เฉพาะบางแถว / บาง BU ได้ — คู่ สินค้า × ประเภท ที่ไม่อยู่ในไฟล์จะคงเดิมบน Drive)",
+    defaultSheet: "Link Master",
     driveFileId: LINKED_DRIVE_FILE_ID,
     driveFileName: "Link Master.xlsx",
-    downloadName: "Linked Master.xlsx",
-    statLabels: ["document rows", "product groups", "rows with URL"],
-    detailsLabel: "Show summary by document type",
-    convert(sheet) {
-      const result = transformLinkedMaster(sheet);
-      const s = result.stats;
-      const typeLines = Object.entries(s.typeCounts)
-        .sort((a, b) => b[1] - a[1])
-        .map(([t, n]) => `${String(n).padStart(4)}  ${t.replace(/\n/g, " ")}`);
-      const detailsText = [
-        `แถวข้อมูลในต้นทาง: ${s.sourceRows}`,
-        `ตัดออก (ไม่มี Link): ${s.skippedNoLink}`,
-        `ตัดออก (ไม่มี Group Name): ${s.skippedNoGroup}`,
-        `ผลลัพธ์: ${result.rows.length} แถว`,
-        "",
-        "จำนวนเอกสารตามประเภท:",
-        ...typeLines
-      ].join("\n");
-      const warnings = [];
-      const noUrl = result.rows.length - s.withUrl;
-      if (noUrl > 0) warnings.push(`${noUrl} แถวไม่มี Hyperlink ในเซลล์ Link (คอลัมน์ URL จะว่าง)`);
-      if (result.errorCells > 0) warnings.push(`พบเซลล์ Error (เช่น #N/A) ${result.errorCells} เซลล์ — ถือเป็นค่าว่าง`);
-      return {
-        headers: result.headers,
-        rows: result.rows,
-        stats: [result.rows.length, result.groupCount, s.withUrl],
-        detailsText,
-        warning: warnings.length ? warnings.join(" · ") : null,
-        buildWorkbook: () => buildLinkedWorkbook(result)
-      };
-    }
+    downloadName: "Link Master.xlsx",
+    statLabels: ["คู่ สินค้า × ประเภท ที่แก้", "ลิงก์ เพิ่ม / ลบ", "แถวทั้งหมดหลังรวม"],
+    detailsLabel: "ผลการตรวจ (Errors / Warnings)",
+    previewLabel: "แถวที่แก้ หลังรวมกับ Master (20 แถวแรก)",
+    convert: convertLinkMaster
   }
 };
 
@@ -764,14 +654,21 @@ function showMsg(el, kind, text) {
   el.appendChild(div);
 }
 
-convertBtn.addEventListener("click", () => {
+convertBtn.addEventListener("click", async () => {
   convertMsg.innerHTML = "";
   driveSaveMsg.innerHTML = "";
   if (!workbook) return;
   const sheet = workbook.Sheets[sheetSelect.value];
+  const runMode = currentMode;
+  convertBtn.disabled = true;
+  const btnText = convertBtn.textContent;
+  convertBtn.textContent = "กำลังตรวจ...";
   try {
-    const result = mode().convert(sheet);
+    const result = await mode().convert(sheet);
+    if (runMode !== currentMode) return; // สลับโหมดระหว่างรอ — ทิ้งผลนี้
     lastResult = result;
+    document.getElementById("previewLabel").textContent = mode().previewLabel || "Preview (first 20 rows)";
+    saveDriveBtn.disabled = !!(result.errors && result.errors.length);
 
     result.stats.forEach((n, i) => { document.getElementById(`stat${i + 1}`).textContent = n; });
     document.getElementById("certListBox").textContent = result.detailsText;
@@ -780,10 +677,14 @@ convertBtn.addEventListener("click", () => {
     step3.style.display = "";
     if (result.warning) showMsg(convertMsg, "error", `Converted — แต่มีข้อควรระวัง: ${result.warning}`);
     else showMsg(convertMsg, "ok", "Converted successfully.");
+    if (result.errors && result.errors.length) document.querySelector("#step3 details").open = true;
   } catch (err) {
     lastResult = null;
     step3.style.display = "none";
     showMsg(convertMsg, "error", err.message);
+  } finally {
+    convertBtn.disabled = false;
+    convertBtn.textContent = btnText;
   }
 });
 
@@ -868,10 +769,15 @@ async function uploadResultToDrive(accessToken, fileId, wb) {
 saveDriveBtn.addEventListener("click", () => {
   if (!lastResult) return;
   const m = mode();
-  if (m.driveFileId === LINKED_DRIVE_FILE_ID && LINKED_DRIVE_SAVE_BLOCKED) {
-    showMsg(driveSaveMsg, "error", "ปิดการบันทึกโหมดนี้ลง Drive แล้ว — Link Master บน Drive เป็นรูปแบบใหม่ (มีสถานะ Active/Inactive) ให้แก้ Link / สถานะที่ไฟล์บน Drive โดยตรง การเขียนทับด้วยรูปแบบเดิมจะทำให้ข้อมูลที่กรอกไว้หาย (ยังกด \"Save ลงเครื่อง\" ได้ตามปกติ)");
+  if (lastResult.errors && lastResult.errors.length) {
+    showMsg(driveSaveMsg, "error", `ยังมี Error ${lastResult.errors.length} รายการ — แก้ไฟล์แล้วกด Convert ใหม่ก่อนบันทึก`);
     return;
   }
+  if (lastResult.driveModifiedTime && lastResult.saved) {
+    showMsg(driveSaveMsg, "error", "บันทึกผลนี้ลง Drive ไปแล้ว — ถ้าจะบันทึกอีกครั้ง กด Convert ใหม่เพื่อตรวจกับไฟล์ล่าสุดก่อน");
+    return;
+  }
+  if (lastResult.confirmText && !confirm(lastResult.confirmText)) return;
   if (!m.driveFileId) {
     showMsg(driveSaveMsg, "error", `ยังไม่ได้ตั้งค่าไฟล์ ${m.driveFileName} บน Google Drive — ให้กด "Save ลงเครื่อง" แล้วอัปโหลดไฟล์ขึ้น Drive ตั้งแชร์ Anyone with the link: Viewer จากนั้นใส่ File ID ที่ LINKED_DRIVE_FILE_ID ในโค้ด (Convert/index.html และ index.html)`);
     return;
@@ -903,8 +809,15 @@ saveDriveBtn.addEventListener("click", () => {
       return;
     }
     try {
+      // มีคนบันทึก Link Master ระหว่างนี้ → ไม่เขียนทับ (ผลที่ตรวจไว้อิงไฟล์เวอร์ชันเก่า)
+      if (result.driveModifiedTime && (await driveTime(fileId)) !== result.driveModifiedTime) {
+        throw new Error(`${fileName} บน Drive ถูกแก้ไขหลังจากกด Convert — กด Convert ใหม่อีกครั้งเพื่อตรวจกับไฟล์ล่าสุด`);
+      }
       await uploadResultToDrive(resp.access_token, fileId, result.buildWorkbook());
-      showMsg(driveSaveMsg, "ok", `อัปเดต ${fileName} บน Google Drive สำเร็จแล้ว`);
+      result.saved = true;
+      showMsg(driveSaveMsg, "ok", result.driveModifiedTime
+        ? `อัปเดต ${fileName} บน Google Drive สำเร็จแล้ว — เปิดหน้าเว็บ แล้วกดรีเฟรชในหน้า Document เพื่อดูเอกสารใหม่`
+        : `อัปเดต ${fileName} บน Google Drive สำเร็จแล้ว`);
     } catch (err) {
       showMsg(driveSaveMsg, "error", err.message);
     } finally {
