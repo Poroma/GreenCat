@@ -4,7 +4,9 @@
  *
  * หลักการ (ระบบคำนวณใหม่ทุกครั้งที่โหลด/รีเฟรช ไม่ต้องสร้างไฟล์ใหม่เอง):
  *   1. "ต้องมี" = ทุกคู่ สินค้า × ประเภทเอกสาร ที่ Master.xlsx ติ๊กไว้ (Mapped = Yes)
- *      ข้อความในคอลัมน์ Document แปลงเป็นประเภทเอกสารด้วย LABEL_TO_TYPE · ข้อความที่ยังไม่มีประเภท → ข้ามไว้ก่อน (ดู Export Admin)
+ *      ข้อความในคอลัมน์ Document แปลงเป็นประเภทเอกสารด้วย "การผูก" = LABEL_TO_TYPE (ค่าเริ่มต้นในโค้ด)
+ *      ทับด้วย Sheet "Doc Type Mapping" ในไฟล์ Link Master.xlsx (แก้ได้จากหน้า Setting หรือแก้ Sheet เอง → อัปโหลดที่หน้า Convert)
+ *      ข้อความที่ยังไม่ผูกประเภท → ข้ามไว้ก่อน
  *   2. BU / Product Group / Category / ชื่อสินค้า ยึดตาม Master เสมอ (Key ของแถว = ชื่อสินค้า + ประเภทเอกสาร)
  *   3. แถวใน Link Master ที่ Master ไม่ได้ติ๊กแล้ว (หรือไม่มีสินค้านั้นใน Master) → Inactive อัตโนมัติ เก็บ Link ไว้ไม่ให้หาย
  *      ถ้ากลับมาติ๊กใหม่ → กลับเป็น Active เอง · Inactive ที่คนตั้งเอง (เหตุผลไม่ได้ขึ้นต้นด้วย "อัตโนมัติ") ระบบไม่เปลี่ยนให้
@@ -33,6 +35,69 @@
         'thermal (k, r-value)': 'Ther', 'sri, sr': 'SRI', 'sri': 'SRI', 'sr': 'SRI', 'stc': 'Acous'
     };
 
+    // ---------- การผูก ข้อความ Document → ประเภทเอกสาร ----------
+    // Sheet "Doc Type Mapping" ในไฟล์ Link Master.xlsx: 1 แถว = 1 ข้อความ · ประเภทเอกสารว่าง / "-" = ข้ามไว้ก่อน (ไม่นับ)
+    const MAP_SHEET = 'Doc Type Mapping';
+    const MAP_COL = { label: 'ข้อความในแถว Document (Master)', type: 'ประเภทเอกสาร', full: 'ประเภทเอกสาร (เต็ม)' };
+    const MAP_HEADERS = [MAP_COL.label, MAP_COL.type, MAP_COL.full, 'จำนวนคู่ สินค้า×Credit ที่ติ๊ก', 'จำนวนสินค้า', 'สถานะ', 'Credit ที่ใช้'];
+    const cleanType = v => { const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); return t === '-' ? '' : t; };
+
+    // อ่าน Sheet "Doc Type Mapping" → Map(ข้อความตัวพิมพ์เล็ก → { label, type, full }) · ไม่มี Sheet / ไม่มีคอลัมน์ → null
+    function readMapping(XLSX, wb) {
+        const sheet = wb && wb.Sheets && wb.Sheets[MAP_SHEET];
+        if (!sheet || !sheet['!ref']) return null;
+        const json = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+        if (!json.length) return null;
+        const head = json[0].map(h => String(h).replace(/\s+/g, ' ').trim());
+        const iL = head.indexOf(MAP_COL.label), iT = head.indexOf(MAP_COL.type), iF = head.indexOf(MAP_COL.full);
+        if (iL < 0 || iT < 0) return null;
+        const out = new Map();
+        json.slice(1).forEach(r => {
+            const label = String(r[iL] == null ? '' : r[iL]).replace(/\s+/g, ' ').trim();
+            if (!label) return;
+            const type = cleanType(r[iT]);
+            const full = iF < 0 ? '' : cleanType(r[iF]);
+            out.set(label.toLowerCase(), { label, type: TYPE_FULL[type] ? type : (CODE_BY_ANY_LC(type) || type), full: type ? full : '' });
+        });
+        return out;
+    }
+
+    // การผูกที่ใช้จริง = ค่าเริ่มต้นในโค้ด → ทับด้วยแต่ละชั้นตามลำดับ (เช่น ไฟล์บน Drive → ค่าที่แก้ในหน้า Setting ที่ยังไม่อัปโหลด)
+    // ชั้น = Map หรือ Object ของ ข้อความตัวพิมพ์เล็ก → { label, type, full }
+    function makeMapping(...layers) {
+        const entries = new Map();
+        Object.keys(LABEL_TO_TYPE).forEach(lc => entries.set(lc, { label: lc, type: LABEL_TO_TYPE[lc], full: TYPE_FULL[LABEL_TO_TYPE[lc]] || '', src: 'default' }));
+        layers.forEach((layer, i) => {
+            if (!layer) return;
+            const list = layer instanceof Map ? [...layer.entries()] : Object.entries(layer);
+            list.forEach(([lc, e]) => {
+                if (!e) return;
+                const prev = entries.get(lc);
+                entries.set(lc, { label: e.label || (prev && prev.label) || lc, type: cleanType(e.type), full: cleanType(e.full), src: i });
+            });
+        });
+        const l2t = {}, full = { ...TYPE_FULL };
+        entries.forEach((e, lc) => {
+            l2t[lc] = e.type;
+            if (e.type && e.full && !TYPE_FULL[e.type]) full[e.type] = e.full;
+            if (e.type && !full[e.type]) full[e.type] = e.type;
+        });
+        return { entries, l2t, full, types: new Set(Object.values(l2t).filter(Boolean)) };
+    }
+    const mappingSig = m => JSON.stringify([...m.entries.entries()].map(([lc, e]) => [lc, e.type, e.full]));
+
+    // ความต่างของการผูก 2 ชุด (ใช้แจ้งในหน้า Convert)
+    function diffMapping(before, after) {
+        const out = [];
+        const keys = new Set([...before.entries.keys(), ...after.entries.keys()]);
+        keys.forEach(lc => {
+            const a = before.entries.get(lc), b = after.entries.get(lc);
+            const ta = a ? a.type : '', tb = b ? b.type : '';
+            if (ta !== tb) out.push({ label: (b || a).label, from: ta, to: tb });
+        });
+        return out;
+    }
+
     const AUTO_PREFIX = 'อัตโนมัติ';
     const AUTO_NOT_IN_MASTER = 'อัตโนมัติ: ไม่มีสินค้านี้ใน Master';
     const AUTO_NOT_TICKED = 'อัตโนมัติ: Master ไม่ได้ติ๊กเอกสารนี้';
@@ -46,13 +111,14 @@
     const CODE_BY_ANY = {};
     Object.keys(TYPE_FULL).forEach(c => { CODE_BY_ANY[c.toLowerCase()] = c; CODE_BY_ANY[TYPE_FULL[c].toLowerCase()] = c; });
     const typeCode = v => { const t = clean(v); return CODE_BY_ANY[t.toLowerCase()] || t; };
+    function CODE_BY_ANY_LC(t) { return CODE_BY_ANY[String(t).toLowerCase()] || ''; }
     const keyOf = (product, type) => `${norm(product)}|${typeCode(type).toLowerCase()}`;
 
     // แยกข้อความ Document เป็นหลายรายการ — แยกด้วยจุลภาคที่ไม่อยู่ในวงเล็บ ("Thermal (k, R-value)" = รายการเดียว)
-    function splitDocLabels(text) {
+    function splitDocLabels(text, l2t) {
         const t = clean(text);
         if (!t || t === '-') return [];
-        if (LABEL_TO_TYPE[t.toLowerCase()]) return [t];
+        if ((l2t || LABEL_TO_TYPE)[t.toLowerCase()]) return [t];
         const out = []; let depth = 0, buf = '';
         for (const ch of t) {
             if (ch === '(') depth++;
@@ -74,7 +140,8 @@
     }
 
     // อ่านแถวดิบของ Master (1 แถว = สินค้า × Credit) → สิ่งที่ "ต้องมี"
-    function buildRequired(rawRows) {
+    function buildRequired(rawRows, mapping) {
+        mapping = mapping || makeMapping();
         const products = new Map();   // norm(ชื่อ) → { bu, group, cat, product }
         const req = new Map();        // keyOf → { bu, group, cat, product, type, credits[] }
         const labels = new Map();     // ข้อความ Document → { label, type, pairs, credits:Set, products:Set }
@@ -89,8 +156,8 @@
             const docText = row['Document'] !== undefined ? row['Document'] : row['Requirement'];
             if (!certName || !sub || !isTicked(row)) return;
             const credit = `${certName} ${sub.split(' ')[0]}`.trim();
-            splitDocLabels(docText).forEach(label => {
-                const type = LABEL_TO_TYPE[label.toLowerCase()] || '';
+            splitDocLabels(docText, mapping.l2t).forEach(label => {
+                const type = mapping.l2t[label.toLowerCase()] || '';
                 if (!labels.has(label)) labels.set(label, { label, type, pairs: 0, credits: new Set(), products: new Set() });
                 const L = labels.get(label);
                 L.pairs++; L.credits.add(credit); L.products.add(p.product);
@@ -101,7 +168,7 @@
                 if (!r.credits.includes(credit)) r.credits.push(credit);
             });
         });
-        return { products, req, labels };
+        return { products, req, labels, mapping };
     }
 
     // แถวดิบของ Master.xlsx (Sheet แรก) แบบเดียวกับหน้าเว็บหลัก: หัวคอลัมน์ trim · Category ตัวที่ 2 (ฝั่ง Cert) → CertCategory
@@ -183,11 +250,12 @@
             byKey.get(k).push(r);
         });
         const stats = { notInMaster: 0, notTicked: 0, reactivated: 0, added: 0, droppedBlank: 0 };
+        const fullOf = (required.mapping || makeMapping()).full;
         const finish = (r, base, req) => {
             const userInactive = /^inactive$/i.test(r.status || '') && !isAutoReason(r.reason);
             const row = {
                 bu: base.bu, group: base.group, cat: base.cat, product: base.product,
-                type: r.type || (req && req.type), typeFull: TYPE_FULL[r.type] || r.typeFull || r.type,
+                type: (req && req.type) || r.type, typeFull: fullOf[(req && req.type) || r.type] || r.typeFull || r.type,
                 credits: req ? req.credits.join('; ') : (r.credits || ''),
                 source: req ? 'Mapped' : 'ไม่ Mapped', inPD: req ? 'Yes' : 'No',
                 sku: r.sku || '', greenCode: r.greenCode || '', nameTH: r.nameTH || '', nameEN: r.nameEN || '',
@@ -243,11 +311,13 @@
     function validate(uploadRows, driveRows, required) {
         const errors = [], warnings = [];
         const at = r => `แถว ${r.excelRow}`;
+        const known = Object.keys((required && required.mapping || makeMapping()).full);
+        const isKnown = t => known.some(k => k.toLowerCase() === String(t).toLowerCase());
         const seen = new Map();
         uploadRows.forEach(r => {
             if (!clean(r.product)) errors.push(`${at(r)}: ช่อง Products ว่าง`);
             if (!clean(r.rawType)) errors.push(`${at(r)}: ช่องประเภทเอกสารว่าง`);
-            else if (!TYPE_FULL[r.type]) warnings.push(`${at(r)}: ประเภทเอกสาร "${r.rawType}" ไม่อยู่ในรายการ (${Object.keys(TYPE_FULL).join(', ')})`);
+            else if (!isKnown(r.type)) warnings.push(`${at(r)}: ประเภทเอกสาร "${r.rawType}" ไม่อยู่ในรายการ (${known.join(', ')}) — ถ้าเป็นประเภทใหม่ ให้ผูกใน Sheet "${MAP_SHEET}" ก่อน`);
             if (r.status && !/^(active|inactive)$/i.test(r.status)) errors.push(`${at(r)}: สถานะ "${r.status}" ต้องเป็น Active หรือ Inactive`);
             if (r.urlText && !isUrl(r.urlText) && !r.url) errors.push(`${at(r)}: URL "${r.urlText}" ไม่ใช่ลิงก์ (ต้องขึ้นต้นด้วย http:// หรือ https://)`);
             if (r.url && !isUrl(r.url)) errors.push(`${at(r)}: ลิงก์ "${r.url}" ไม่ถูกต้อง`);
@@ -336,6 +406,26 @@
         return ws;
     }
 
+    // Sheet "Doc Type Mapping" (มีทั้ง Export และ Export Admin): ข้อความทุกตัวที่ Master ใช้ + ทุกตัวที่ผูกไว้ (แม้ Master ไม่ใช้แล้ว)
+    // ยังไม่ผูกขึ้นก่อน → ผูกแล้ว (มากไปน้อย) · คนแก้คอลัมน์ ประเภทเอกสาร / ประเภทเอกสาร (เต็ม) แล้วอัปโหลดที่หน้า Convert ได้
+    function mappingSheet(XLSX, required) {
+        const mapping = required.mapping || makeMapping();
+        const rows = new Map();
+        required.labels.forEach(l => rows.set(l.label.toLowerCase(), { label: l.label, pairs: l.pairs, products: l.products.size, credits: [...l.credits].join('; ') }));
+        mapping.entries.forEach((e, lc) => { if (!rows.has(lc) && e.src !== 'default') rows.set(lc, { label: e.label, pairs: 0, products: 0, credits: '' }); });
+        const list = [...rows.entries()].map(([lc, r]) => {
+            const e = mapping.entries.get(lc);
+            const type = (e && e.type) || '';
+            return { ...r, type, full: type ? mapping.full[type] || type : '' };
+        });
+        list.sort((a, b) => (!!a.type - !!b.type) || b.pairs - a.pairs || a.label.localeCompare(b.label));
+        const status = r => !r.type ? 'ยังไม่ผูก — ข้ามไว้ก่อน (ไม่นับ)' : r.pairs ? 'ใช้แล้ว' : 'ผูกไว้ แต่ Master ยังไม่ใช้ข้อความนี้';
+        const ws = sheetFrom(XLSX, [MAP_HEADERS].concat(list.map(r => [r.label, r.type || '-', r.full || '-', r.pairs, r.products, status(r), r.credits])),
+            [34, 14, 40, 22, 12, 40, 80]);
+        ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: list.length, c: MAP_HEADERS.length - 1 } }) };
+        return ws;
+    }
+
     const sheetFrom = (XLSX, aoa, widths) => { const ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true }); if (widths) ws['!cols'] = widths.map(w => ({ wch: w })); return ws; };
 
     function buSummary(rows) {
@@ -375,12 +465,14 @@
                 ['', 'ถ้าคู่ไหนมีหลายไฟล์ ให้ใส่หลายแถว (สินค้า + ประเภทเดียวกัน) · ลบแถวของคู่นั้นออกทั้งหมด = ไม่แก้คู่นั้น'],
                 ['สถานะเอกสาร', `สูตร Excel: ไม่ต้องใช้ / ยังไม่มี / หมดอายุ / ใกล้หมดอายุ (≤ ${soonDays} วัน) / มีแล้ว — วันหมดอายุอ่านจาก "Exp YYYYMMDD" ในชื่อไฟล์ก่อน`],
                 ['', ''],
-                ['Sheet อื่น', '"สรุปตาม BU" = เอกสารที่ต้องมี / มีแล้ว / ขาด · "Doc Type Mapping" = ข้อความ Document ใน Master → ประเภทเอกสาร (สีเหลือง = ยังไม่กำหนด ข้ามไว้ก่อน)'],
+                ['Sheet อื่น', '"สรุปตาม BU" = เอกสารที่ต้องมี / มีแล้ว / ขาด'],
+                ['', '"Doc Type Mapping" = ข้อความ Document ใน Master → ประเภทเอกสาร · ประเภทเอกสาร "-" = ยังไม่ผูก ข้ามไว้ก่อน · แก้ได้ (เช่นใส่ Reg) แล้วอัปโหลดที่หน้า Convert → ทุกคนใช้การผูกใหม่'],
                 ['', '"ต้องตรวจสอบ" = แถวที่มี Link แต่เป็น Inactive อัตโนมัติ (ตรวจว่าชื่อสินค้า / การติ๊กใน Master ถูกต้องไหม)']
             ];
             XLSX.utils.book_append_sheet(wb, sheetFrom(XLSX, info, [30, 120]), 'อ่านก่อน');
         }
         XLSX.utils.book_append_sheet(wb, linkMasterSheet(XLSX, rows, soonDays), SHEET);
+        if (opts.required) XLSX.utils.book_append_sheet(wb, mappingSheet(XLSX, opts.required), MAP_SHEET);
         if (opts.admin) {
             const sum = buSummary(rows);
             const tot = sum.reduce((a, s) => { Object.keys(s).forEach(k => { if (k !== 'bu') a[k] = (a[k] || 0) + s[k]; }); return a; }, {});
@@ -390,14 +482,6 @@
                     .concat(sum.map(s => [s.bu, s.rows, s.active, s.have, s.missing, pct(s), s.autoIn, s.userIn]))
                     .concat([['รวม', tot.rows || 0, tot.active || 0, tot.have || 0, tot.missing || 0, pct(tot), tot.autoIn || 0, tot.userIn || 0]]),
                 [14, 12, 10, 12, 10, 18, 18, 16]), 'สรุปตาม BU');
-            const labels = opts.required ? [...opts.required.labels.values()] : [];
-            labels.sort((a, b) => (!!b.type - !!a.type) || b.pairs - a.pairs);
-            const dm = sheetFrom(XLSX,
-                [['ข้อความในแถว Document (Master)', 'ประเภทเอกสาร', 'ประเภทเอกสาร (เต็ม)', 'จำนวนคู่ สินค้า×Credit ที่ติ๊ก', 'จำนวนสินค้า', 'สถานะ', 'Credit ที่ใช้']]
-                    .concat(labels.map(l => [l.label, l.type || '-', l.type ? TYPE_FULL[l.type] : '-', l.pairs, l.products.size,
-                        l.type ? 'ใช้แล้ว' : 'ยังไม่กำหนดประเภทเอกสาร — ข้ามไว้ก่อน (ไม่สร้างแถวใน Link Master)', [...l.credits].join('; ')])),
-                [34, 14, 40, 22, 12, 50, 80]);
-            XLSX.utils.book_append_sheet(wb, dm, 'Doc Type Mapping');
             const chk = rows.filter(r => r.status === 'Inactive' && r.auto && hasFile(r));
             XLSX.utils.book_append_sheet(wb, sheetFrom(XLSX,
                 [['BU', 'Products', 'ประเภทเอกสาร', 'ชื่อไฟล์', 'URL', 'สาเหตุ', 'ควรทำ']]
@@ -409,7 +493,7 @@
     }
 
     const api = {
-        SHEET, HEADERS, TYPE_FULL, LABEL_TO_TYPE, AUTO_PREFIX, AUTO_NOT_IN_MASTER, AUTO_NOT_TICKED,
+        SHEET, HEADERS, TYPE_FULL, LABEL_TO_TYPE, MAP_SHEET, readMapping, makeMapping, mappingSig, diffMapping, AUTO_PREFIX, AUTO_NOT_IN_MASTER, AUTO_NOT_TICKED,
         isAutoReason, norm, typeCode, keyOf, splitDocLabels, isTicked, hasFile, expiryOf,
         masterRows, buildRequired, readSheet, merge, patch, validate, buildWorkbook
     };

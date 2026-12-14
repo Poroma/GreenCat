@@ -51,7 +51,7 @@ Export จากหน้า Document    ──►  โหมด Link Master   �
 **ทุกครั้งที่เปิดเว็บ / กดรีเฟรช / Master.xlsx เปลี่ยน** ระบบอ่าน Master.xlsx กับ Link Master.xlsx แล้วรวมกันใหม่:
 
 1. **ต้องมี** = ทุกคู่ สินค้า × ประเภทเอกสาร ที่ Master ติ๊กไว้ (Mapped = Yes) · ข้อความคอลัมน์ Document แปลงเป็นประเภทเอกสาร (EPD, CFP, CFR, GreenChoice → GrCh, VOC, Lead (material for water) → PbW, Lead (paint) → PbP, Asbestos → Asb, Flow rate → Flow, Thermal (k, R-value) → Ther, SRI / SR → SRI, STC → Acous)
-2. ข้อความที่ยังไม่มีประเภทเอกสาร (Recycled Content, Regional Material, Take Back Program, Green Label, Lead, Formaldehyde) **ข้ามไว้ก่อน** ดูรายการใน Export Admin → Sheet "Doc Type Mapping"
+2. ข้อความที่ยังไม่ผูกประเภทเอกสาร (เช่น Recycled Content, Take Back Program) **ข้ามไว้ก่อน** · การผูกเก็บในไฟล์ Link Master.xlsx Sheet "Doc Type Mapping" (ทับค่าเริ่มต้นใน `LABEL_TO_TYPE`) แก้ได้ที่หน้า Setting → Export → อัปโหลดที่หน้า Convert หรือแก้ Sheet นั้นใน Excel แล้วอัปโหลด
 3. **BU / Product Group / Category / ชื่อสินค้า ยึดตาม Master เสมอ** · Key ของแถว = ชื่อสินค้า + ประเภทเอกสาร (ชื่อสินค้าใน Link Master ต้องตรงกับ Master)
 4. คู่ที่ต้องมีแต่ยังไม่มีแถว → เพิ่มแถว Active ว่างให้ (= ยังไม่มี)
 5. แถวที่ Master ไม่ได้ติ๊กแล้ว หรือไม่มีสินค้านั้นใน Master → **Inactive อัตโนมัติ** (เหตุผลขึ้นต้นด้วย "อัตโนมัติ:") เก็บ Link ไว้ไม่ให้หาย ถ้ากลับมาติ๊กใหม่จะกลับเป็น Active เอง · แถวที่ไม่ต้องมีและไม่มี Link จะถูกตัดทิ้ง
@@ -85,7 +85,7 @@ Export จากหน้า Document    ──►  โหมด Link Master   �
 
 ### Pop-up เอกสารของสินค้า (Internal) จับคู่สินค้ากับเอกสารอย่างไร
 
-**Link Master รูปแบบใหม่:** ชื่อสินค้าและ BU มาจาก Master อยู่แล้ว จึงตรงทุกตัวอักษร (ข้อมูล 10 ธ.ค. 2026: 339 จาก 343 สินค้ามีรายการเอกสารที่ต้องมี — อีก 4 สินค้า Master ไม่ได้ติ๊กเอกสารประเภทที่มีรหัส) · Pop-up แสดง "เอกสารที่ Master ติ๊กไว้" ✓ / ขาด / หมดอายุ รวมถึงสินค้าที่ยังไม่มีไฟล์เลย
+**Link Master รูปแบบใหม่:** ชื่อสินค้าและ BU มาจาก Master อยู่แล้ว จึงตรงทุกตัวอักษร (ข้อมูล 10 ธ.ค. 2026: 339 จาก 343 สินค้ามีรายการเอกสารที่ต้องมี — อีก 4 สินค้า Master ไม่ได้ติ๊กเอกสารประเภทที่มีรหัส) · Pop-up แสดง "เอกสารที่ Master ติ๊กไว้" ✓ / ขาด / หมดอายุ รวมถึงสินค้าที่ยังไม่มีไฟล์เลย · บรรทัดสีเทาใต้รายการ = ข้อความ Document ที่ Master ติ๊กไว้แต่ยังไม่มีประเภทเอกสาร (เช่น Recycled Content) ระบบยังไม่นับ
 
 ด้านล่างนี้ใช้กับไฟล์รูปแบบเดิม (Sheet "Link เอกสาร") เท่านั้น:
 

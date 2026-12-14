@@ -124,7 +124,7 @@ function runHealthChecks(docs, s, meta) {
         const spaced = [['docName', 'Link'], ['group', 'Group Name'], ['nameTH', '[TH]']]
             .filter(([k]) => raw[k] && raw[k] !== raw[k].trim()).map(([, l]) => l);
         if (spaced.length) add('fmt_spaces', d, `ที่คอลัมน์ ${spaced.join(', ')}`);
-        if (d.rawTypeCode && !ciIncludes(s.allowed.types, d.rawTypeCode)) add('fmt_unknown_type', d, `"${d.rawTypeCode}"`);
+        if (d.rawTypeCode && !ciIncludes(s.allowed.types, d.rawTypeCode) && !lmKnownType(d.rawTypeCode)) add('fmt_unknown_type', d, `"${d.rawTypeCode}"`);
         // โหมด Link Master: BU มาจาก Master (ชื่อแบรนด์) ไม่ใช่รหัส BU ในหน้า Setting → ไม่ตรวจ
         if (!lmMode() && d.bu && d.bu !== '-' && !ciIncludes(s.allowed.bus, d.bu)) add('fmt_unknown_bu', d, `"${d.bu}"`);
 
@@ -272,6 +272,7 @@ function computeHealth() {
 }
 
 async function ensureHealthData(force) {
+    hcState.celebrated = null; // เข้าหน้านี้ใหม่ → ถ้าเอกสารครบ ฉลองอีกครั้ง
     if (hcState.computed && !force) { renderHealthPage(); return; }
     elHcSource.className = 'doc-source mock';
     elHcSource.textContent = 'กำลังโหลด...';
@@ -307,16 +308,23 @@ function renderHealthPage() {
     const s = docState.source;
     elHcSource.className = `doc-source ${s.kind}`;
     const t = hcState.checkedAt ? hcState.checkedAt.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) : '';
-    elHcSource.textContent = `${s.label} · ตรวจเมื่อ ${t} · ${docState.docs.length.toLocaleString()} เอกสาร`;
+    // เลือก BU → การ์ดด้านบน (Health Score / หมวด / จำนวนปัญหา) คิดเฉพาะ BU นั้น (ค่าเดียวกับแถวในตาราง "คะแนนแยก BU")
+    //   ความสดของข้อมูล = ระดับไฟล์ ไม่แยก BU จึงแสดงค่ารวมเสมอ และไม่นับใน Health Score ของ BU
+    const selBu = elHcBu.value;
+    const buRow = selBu ? hcState.buRows.find(r => r.bu === selBu) : null;
+    const cardIssues = buRow ? hcState.issues.filter(i => i.scope === 'file' || i.bu === selBu) : hcState.issues;
+    const cardScores = buRow ? { ...buRow.scores, freshness: hcState.catScores.freshness } : hcState.catScores;
+    const docCount = buRow ? `${escAttr(selBu)}: ${buRow.docs.toLocaleString()} จาก ${docState.docs.length.toLocaleString()} เอกสาร` : `${docState.docs.length.toLocaleString()} เอกสาร`;
+    elHcSource.innerHTML = `${escAttr(s.label)} · ตรวจเมื่อ ${t} · ${docCount}`;
 
     const cat = elHcCat.value;
-    const overall = hcState.overall;
+    const overall = buRow ? buRow.score : hcState.overall;
     const catCards = HC_CATEGORIES.map(c => {
         if (c.pending) {
             return `<div class="hc-cat pending" title="${escAttr(c.pending)}"><div class="t">${escAttr(c.label)}</div><div class="n" style="color:#9ca3af">—</div><div class="s">ยังไม่เปิดใช้: ${escAttr(c.pending)}</div></div>`;
         }
-        const n = hcState.catScores[c.id];
-        const count = hcState.issues.filter(i => i.cat === c.id).length;
+        const n = cardScores[c.id];
+        const count = cardIssues.filter(i => i.cat === c.id).length;
         const sub = c.id === 'freshness'
             ? (hcState.meta || []).map(f => f.error ? `${f.label.split(' ')[0]}: อ่านวันที่ไม่ได้` : `${f.label.split(' ')[0]}: ${fmtThaiDate(f.modified)}`).join('<br>')
             : `${count.toLocaleString()} ปัญหา`;
@@ -328,12 +336,13 @@ function renderHealthPage() {
                 </button>`;
     }).join('');
 
-    const sevCount = sev => hcState.issues.filter(i => i.sev === sev).length;
+    const sevCount = sev => cardIssues.filter(i => i.sev === sev && (!buRow || i.scope !== 'file')).length;
     const top = `<div class="hc-top">
             <div class="hc-score">
-                <div class="l">Health Score</div>
+                <div class="l">Health Score${buRow ? ` · <b>${escAttr(selBu)}</b>` : ''}</div>
                 <div class="n ${hcScoreClass(overall)}">${overall === null ? '—' : overall}<span style="font-size:1rem;color:#9ca3af;font-weight:600">/100</span></div>
                 <div class="l" style="margin-top:6px">${hcSevPill('high')} ${sevCount('high')} &nbsp; ${hcSevPill('medium')} ${sevCount('medium')} &nbsp; ${hcSevPill('low')} ${sevCount('low')}</div>
+                ${buRow ? '<div class="l" style="margin-top:4px;font-size:0.7rem">ไม่รวมความสดของไฟล์ (ทั้งไฟล์ ไม่แยก BU)</div>' : ''}
             </div>
             <div class="hc-cats">${catCards}</div>
         </div>`;
@@ -394,6 +403,7 @@ function renderHealthPage() {
         <div class="hc-section-title">คะแนนแยก BU <span class="sub">เรียงจากคะแนนต่ำสุด · ไม่รวมความสดของไฟล์</span></div>
         ${buTable}
         ${pending}`;
+    hcCelebrateFx();
 }
 
 // ส่วน "สินค้าที่เอกสารยังไม่ครบ" — ชิปเขียว = มีแล้ว · ส้ม = มีแต่หมดอายุ (นับว่าขาด) · แดงเส้นประ = ยังไม่มี
@@ -444,12 +454,57 @@ function renderProductCompleteness() {
         ? `<div class="doc-table-wrap" style="max-height:50vh"><table class="doc-table"><thead><tr>
                 <th>BU</th><th>สินค้า</th><th>เอกสารบังคับ</th><th>เอกสารอื่นที่มี</th><th style="text-align:right">มี/ต้องมี</th>
             </tr></thead><tbody>${rows}</tbody></table></div>${more}`
-        : '<div class="doc-empty">ทุกสินค้าตามตัวกรองมีเอกสารบังคับครบ 🎉</div>';
+        : hcCelebrateHtml(scope, bu, mt);
     return `<div class="hc-section-title">สินค้าที่เอกสารยังไม่ครบ
             <span class="sub">ครบ <b class="${hcScoreClass(pct)}">${complete}/${scope.length}</b> สินค้า (${pct}%) · ยังไม่ครบ ${scope.length - complete} สินค้า · ${lmMode() ? 'เทียบกับเอกสารที่ Master ติ๊กไว้ (Link Master แถว Active)' : 'เทียบกับเอกสารบังคับต่อ BU (ค่าเริ่มต้น สำหรับไฟล์ Link Master รูปแบบเดิม)'}${appSettings.completeness.expiredCountsAsMissing ? ' · เอกสารหมดอายุนับเป็นขาด' : ''}</span></div>
-        <div class="hc-rules">${typeChips}</div>
+        ${scope.length && !scope.some(pc => pc.missing.length) ? '' : `<div class="hc-rules">${typeChips}</div>`}
         ${table}
         <div class="hc-note">${lmMode() ? 'นับทุกสินค้าที่ Master ติ๊กเอกสารไว้ รวมสินค้าที่ยังไม่มีเอกสารเลย · ไม่ต้องใช้เอกสารไหน ให้ตั้งแถวนั้นเป็น Inactive ใน Link Master (อัปโหลดผ่านหน้า Convert)' : 'นับเฉพาะสินค้าที่มีอยู่ใน Link Master แล้ว — สินค้าที่อยู่ในหน้า Main แต่ไม่มีเอกสารเลย จะตรวจได้หลังตกลงรหัสจับคู่สินค้า'}</div>`;
+}
+
+// เอกสารครบทุกสินค้า (ตามตัวกรอง) → การ์ดชื่นชมเด่นๆ + Confetti ตอนเข้าหน้า / เปลี่ยนตัวกรองแล้วครบ
+// กรองเฉพาะ "ขาดประเภท X" แล้วไม่เหลือ = ยังไม่ใช่ครบทุกอย่าง → ข้อความธรรมดา
+function hcCelebrateHtml(scope, bu, mt) {
+    if (scope.some(pc => pc.missing.length)) {
+        return `<div class="doc-empty">ไม่มีสินค้าที่ขาด ${escAttr(mt || '')} ตามตัวกรองนี้</div>`;
+    }
+    const slots = scope.reduce((a, pc) => a + pc.required.length, 0);
+    const q = elHcSearch.value.trim();
+    const title = bu ? `${escAttr(bu)} เอกสารครบแล้ว!`
+        : q ? (scope.length === 1 ? 'สินค้านี้เอกสารครบแล้ว!' : 'สินค้าที่ค้นหาเอกสารครบแล้ว!')
+        : 'เอกสารครบทุกสินค้าแล้ว!';
+    const sub = `${scope.length.toLocaleString()} สินค้า เอกสารที่ต้องมี ${slots.toLocaleString()} ตัว`;
+    return `<div class="hc-celebrate" role="status" data-celebrate-key="${escAttr(`${bu}|${q}|${scope.length}`)}">
+            <div class="hc-celebrate-icon" aria-hidden="true">🏆</div>
+            <div class="hc-celebrate-text">
+                <div class="hc-celebrate-title">${title}</div>
+                <div class="hc-celebrate-sub">${sub}</div>
+                <div class="hc-celebrate-thanks">ขอบคุณทุกคนครับ</div>
+            </div>
+        </div>`;
+}
+
+// Confetti ครั้งเดียวต่อสถานะ (เข้าหน้าใหม่ = เล่นอีกครั้ง) · ผู้ใช้ที่ตั้งลดภาพเคลื่อนไหวในเครื่อง → ไม่เล่น
+function hcCelebrateFx() {
+    const card = elHcBody.querySelector('.hc-celebrate');
+    if (!card) { hcState.celebrated = null; return; }
+    const key = card.dataset.celebrateKey;
+    if (hcState.celebrated === key) { card.classList.add('no-anim'); return; }
+    hcState.celebrated = key;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const colors = ['#16a34a', '#22c55e', '#facc15', '#38bdf8', '#f472b6', '#fb923c'];
+    for (let i = 0; i < 48; i++) {
+        const c = document.createElement('span');
+        c.className = 'hc-confetti';
+        c.style.left = `${Math.random() * 100}%`;
+        c.style.background = colors[i % colors.length];
+        c.style.animationDelay = `${Math.random() * 0.6}s`;
+        c.style.animationDuration = `${1.6 + Math.random() * 1.2}s`;
+        c.style.setProperty('--drift', `${(Math.random() - 0.5) * 120}px`);
+        c.style.setProperty('--spin', `${(Math.random() - 0.5) * 1440}deg`);
+        card.appendChild(c);
+    }
+    setTimeout(() => card.querySelectorAll('.hc-confetti').forEach(c => c.remove()), 3200);
 }
 
 // เปิดสินค้าในหน้า Document (การ์ดสินค้า ค้นหาด้วยชื่อสินค้า + BU)
