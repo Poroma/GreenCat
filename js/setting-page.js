@@ -1,0 +1,480 @@
+// GreenCat — หน้า Setting: แก้กติกาแบบฉบับร่าง แล้วกดบันทึก
+// ไฟล์นี้เป็นส่วนหนึ่งของสคริปต์หน้า index.html (แยกออกมาเมื่อ 14 ธ.ค. 2026) — ทุกไฟล์ใน js/ ใช้ตัวแปร/ฟังก์ชันร่วมกัน
+// ลำดับโหลดสำคัญ ดูรายการ <script src="js/..."> ท้าย index.html
+
+// ============================================================================
+// หน้า SETTING — แก้กติกาเป็น "ฉบับร่าง" (stDraft) ก่อน กดบันทึกแล้วจึงมีผลกับหน้า Document / Health Check
+// สิทธิ์: Role เดียว — ทุกคนที่ Login เข้าเว็บได้ แก้ Setting ได้
+// ============================================================================
+const elSettingPage = document.getElementById('setting-page');
+const elStBody = document.getElementById('st-body');
+let stDraft = cloneSettings(appSettings);
+let stDirty = false;
+let stTestName = '';
+let stNotice = '';
+
+function openSettingPage() {
+    if (!stDirty) stDraft = cloneSettings(appSettings);
+    renderSettingPage();
+    if (!docState.loaded) loadDocs(false); // ข้อมูลจริงใช้แสดง "ค่าที่พบ" — โหลดเสร็จแล้ว onDocsChanged จะวาดหน้านี้ใหม่
+}
+
+// สแกนข้อมูลจริง → ค่าที่พบ + จำนวน (ใช้แสดงในส่วน "ค่าที่อนุญาต")
+function detectValues(docs, s) {
+    const types = new Map(), prefixes = new Map(), bus = new Map();
+    const sep = s.fileName.separator || '';
+    docs.forEach(d => {
+        if (d.rawTypeCode) {
+            const t = types.get(d.rawTypeCode) || { count: 0, full: d.typeFull };
+            t.count++; types.set(d.rawTypeCode, t);
+        }
+        if (d.bu && d.bu !== '-') bus.set(d.bu, (bus.get(d.bu) || 0) + 1);
+        const n = d.docName;
+        if (sep && n.includes(sep) && !/^https?:\/\//i.test(n)) {
+            const p = n.split(sep)[0].trim();
+            if (p && p.length <= 30) prefixes.set(p, (prefixes.get(p) || 0) + 1);
+        }
+    });
+    return { types, prefixes, bus };
+}
+
+// ต่อ BU: จำนวนสินค้า และจำนวนสินค้าที่มีเอกสารแต่ละประเภท (ไม่นับเอกสารที่หมดอายุแล้ว)
+function stCoverage() {
+    const out = {};
+    groupDocsByProduct(docState.docs).forEach(p => {
+        const c = (out[p.bu] = out[p.bu] || { n: 0, t: {} });
+        c.n++;
+        new Set(p.docs.filter(d => d.status !== 'expired').map(d => d.typeCode)).forEach(t => { c.t[t] = (c.t[t] || 0) + 1; });
+    });
+    return out;
+}
+
+// ผลของรูปแบบชื่อไฟล์ (ฉบับร่าง) กับข้อมูลจริง — ไม่นับช่องที่เป็น URL หรือหลายไฟล์ในช่องเดียว (มีกฎแยก)
+function stLiveStats() {
+    const compiled = buildFileNameRegex(stDraft.fileName);
+    let total = 0, pass = 0;
+    const fails = [];
+    docState.docs.forEach(d => {
+        const n = d.docName;
+        if (/^https?:\/\//i.test(n) || /\n/.test(n) || (n.match(/\.(pdf|docx?|xlsx?|pptx?|jpe?g|png)\b/gi) || []).length > 1) return;
+        total++;
+        const r = checkFileName(n, stDraft, compiled);
+        if (r.ok) pass++;
+        else if (fails.length < 6) fails.push({ name: n, why: r.checks.filter(c => !c.ok).map(c => c.msg).join(' · ') });
+    });
+    return { total, pass, fails };
+}
+
+function stTestHtml() {
+    const name = stTestName || exampleFileName(stDraft);
+    if (!name) return '<span class="hc-note">พิมพ์ชื่อไฟล์เพื่อทดสอบ</span>';
+    const r = checkFileName(name, stDraft);
+    return r.checks.map(c => `<span class="st-chk ${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'} ${escAttr(c.label)}: ${escAttr(c.msg)}</span>`).join('')
+        + `<span class="st-chk ${r.ok ? 'ok' : 'bad'}" style="font-weight:700">${r.ok ? 'ผ่าน' : 'ไม่ผ่าน'}</span>`;
+}
+
+function stLiveHtml() {
+    if (!docState.loaded) return '<span class="hc-note">กำลังโหลดข้อมูลจริงเพื่อทดสอบ...</span>';
+    const st = stLiveStats();
+    const pct = st.total ? Math.round(100 * st.pass / st.total) : 0;
+    const src = docState.source.kind === 'mock' ? ' (ข้อมูลตัวอย่าง)' : '';
+    return `<div class="st-livebar">
+            <span>กับข้อมูลจริง${src}: ผ่าน <b>${st.pass.toLocaleString()}</b> / ${st.total.toLocaleString()} ชื่อไฟล์ (${pct}%)</span>
+            <div class="hc-bar"><i style="width:${pct}%;background:${hcScoreColor(pct)}"></i></div>
+            <button type="button" class="btn-pill btn-pill-gray" data-st-goto="fmt_pattern">ดูรายการที่ไม่ผ่านในหน้า Health Check</button>
+        </div>
+        ${st.fails.length ? `<div class="hc-note">ตัวอย่างที่ไม่ผ่าน:</div><ul class="hc-note" style="margin-left:18px;list-style:disc">${st.fails.map(f =>
+            `<li><span class="mono">${escAttr(f.name)}</span> — ${escAttr(f.why)}</li>`).join('')}</ul>` : ''}
+        ${stDirty ? '<div class="hc-note">* ผลในหน้า Health Check ใช้ค่าที่ "บันทึก" แล้วเท่านั้น</div>' : ''}`;
+}
+
+// อัปเดตเฉพาะส่วนที่เปลี่ยนตามการพิมพ์ (ไม่วาดทั้งหน้าใหม่ เพื่อไม่ให้ช่องที่กำลังพิมพ์หลุดโฟกัส)
+function refreshSettingDynamic() {
+    const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+    set('st-pattern', `รูปแบบ: ${escAttr(describeFileNamePattern(stDraft.fileName))}`);
+    set('st-test-result', stTestHtml());
+    set('st-live', stLiveHtml());
+    set('st-dirty', stDirtyHtml());
+    const testInput = document.getElementById('st-test');
+    if (testInput && !stTestName) testInput.placeholder = exampleFileName(stDraft) || 'พิมพ์ชื่อไฟล์...';
+}
+function stDirtyHtml() {
+    if (stNotice) return `<span style="color:#15803d">${escAttr(stNotice)}</span>`;
+    return stDirty ? '● มีการแก้ไขที่ยังไม่ได้บันทึก' : '';
+}
+
+function stAllowTable(kind, rows, opts) {
+    // rows: [{ value, count, full, allowed, isNew, missing }]
+    const body = rows.map(r => `<tr class="${r.isNew ? 'st-new' : ''} ${r.missing ? 'st-missing' : ''}">
+            <td style="width:28px"><input type="checkbox" data-st-allow="${kind}" value="${escAttr(r.value)}" ${r.allowed ? 'checked' : ''}></td>
+            <td><b>${escAttr(r.value)}</b>${r.isNew ? '<span class="st-tag new">พบใหม่</span>' : ''}${r.missing ? '<span class="st-tag missing">ไม่พบในข้อมูล</span>' : ''}
+                ${opts.showFull && r.full && r.full !== r.value ? `<div class="hc-note" style="margin:0">${escAttr(r.full)}</div>` : ''}</td>
+            <td class="num">${r.count.toLocaleString()}</td>
+        </tr>`).join('');
+    const newCount = rows.filter(r => r.isNew).length;
+    return `<div class="st-scroll"><table class="st-table"><thead><tr><th></th><th>ค่า</th><th style="text-align:right">พบ (แถว)</th></tr></thead><tbody>${body}</tbody></table></div>
+        ${newCount ? `<button type="button" class="btn-pill btn-pill-orange" style="margin-top:6px" data-st-accept-all="${kind}">อนุญาตค่าที่พบใหม่ทั้งหมด (${newCount})</button>` : ''}`;
+}
+
+function stAllowRows(found, allowedList, fullOf) {
+    const rows = [...found.entries()].map(([value, info]) => {
+        const count = typeof info === 'number' ? info : info.count;
+        const allowed = ciIncludes(allowedList, value);
+        return { value, count, full: fullOf ? fullOf(info) : '', allowed, isNew: !allowed };
+    });
+    allowedList.forEach(v => {
+        if (![...found.keys()].some(k => k.toLowerCase() === v.toLowerCase())) rows.push({ value: v, count: 0, allowed: true, missing: true });
+    });
+    return rows.sort((a, b) => b.isNew - a.isNew || b.count - a.count || a.value.localeCompare(b.value));
+}
+
+function renderSettingPage() {
+    const s = stDraft;
+    const fn = s.fileName;
+    const used = new Set(fn.parts.map(p => p.key).filter(k => k !== 'text'));
+    const partsHtml = fn.parts.map((p, i) => {
+        const opts = Object.entries(FILENAME_PART_DEFS).map(([k, def]) =>
+            `<option value="${k}" ${k === p.key ? 'selected' : ''} ${k !== p.key && k !== 'text' && used.has(k) ? 'disabled' : ''}>${def.label}</option>`).join('');
+        return `${i > 0 ? `<span class="st-sep">${escAttr(fn.separator || '·')}</span>` : ''}
+            <span class="st-part">
+                <select data-st-part-key="${i}" aria-label="ส่วนที่ ${i + 1}">${opts}</select>
+                ${p.key === 'text' ? `<input type="text" data-st-part-text="${i}" value="${escAttr(p.text || '')}" placeholder="ข้อความ">` : ''}
+                <label class="st-inline" title="ส่วนนี้ไม่ต้องมีก็ได้"><input type="checkbox" data-st-part-opt="${i}" ${p.optional ? 'checked' : ''}>ไม่บังคับ</label>
+                <button type="button" data-st-part-del="${i}" title="ลบส่วนนี้" ${fn.parts.length <= 1 ? 'disabled' : ''}>✕</button>
+            </span>`;
+    }).join('');
+
+    const found = detectValues(docState.docs, s);
+    const typeRows = stAllowRows(found.types, s.allowed.types, info => info.full);
+    const buRows = stAllowRows(found.bus, s.allowed.bus);
+    const prefixKeys = new Set([...found.prefixes.keys(), ...Object.keys(s.allowed.prefixMap)]);
+    const prefixRows = [...prefixKeys].map(p => {
+        const count = found.prefixes.get(p) || 0;
+        const mapped = prefixToType(s, p);
+        return { p, count, mapped, isNew: !mapped, missing: count === 0 };
+    }).sort((a, b) => b.isNew - a.isNew || b.count - a.count || a.p.localeCompare(b.p));
+    const typeOptions = sel => `<option value="">— ไม่อนุญาต —</option>` + s.allowed.types.map(t => `<option value="${escAttr(t)}" ${t === sel ? 'selected' : ''}>${escAttr(t)}</option>`).join('');
+    const prefixTable = `<div class="st-scroll"><table class="st-table"><thead><tr><th>คำนำหน้า</th><th style="text-align:right">พบ</th><th>= ประเภท</th></tr></thead><tbody>${prefixRows.map(r =>
+        `<tr class="${r.isNew ? 'st-new' : ''} ${r.missing ? 'st-missing' : ''}">
+            <td><b>${escAttr(r.p)}</b>${r.isNew ? '<span class="st-tag new">พบใหม่</span>' : ''}${r.missing ? '<span class="st-tag missing">ไม่พบ</span>' : ''}</td>
+            <td class="num">${r.count}</td>
+            <td><select class="doc-select" style="padding:2px 6px" data-st-prefix="${escAttr(r.p)}">${typeOptions(r.mapped)}</select></td>
+        </tr>`).join('')}</tbody></table></div>`;
+
+    const srcNote = !docState.loaded ? 'กำลังโหลดข้อมูล...' : `${docState.source.label} · ${docState.docs.length.toLocaleString()} เอกสาร`;
+
+    const catOrder = HC_CATEGORIES.map(c => c.id);
+    const ruleRows = Object.entries(HC_RULES).sort((a, b) => catOrder.indexOf(a[1].cat) - catOrder.indexOf(b[1].cat)).map(([id, def]) => {
+        const r = s.rules[id];
+        return `<tr>
+            <td style="white-space:nowrap;color:#6b7280">${escAttr(hcCatLabel(def.cat))}</td>
+            <td>${escAttr(def.label)}</td>
+            <td><label class="st-inline"><input type="checkbox" data-st-rule-on="${id}" ${r.on ? 'checked' : ''}>เปิด</label></td>
+            <td><select class="doc-select" style="padding:2px 6px" data-st-rule-sev="${id}" ${r.on ? '' : 'disabled'}>
+                ${['high', 'medium', 'low'].map(v => `<option value="${v}" ${r.sev === v ? 'selected' : ''}>${HC_SEVERITY_LABEL[v]}</option>`).join('')}</select></td>
+            <td style="color:#6b7280">${escAttr(def.fix)}</td>
+        </tr>`;
+    }).join('');
+
+    const userRows = USERS_LIST.map(u => {
+        const h = String(u.passwordHash || '');
+        const hashCell = PW_HASH_RE.test(h)
+            ? `<span class="mono" title="${escAttr(h)}">${escAttr(h.split('$').slice(0, 2).join('$'))}$…</span> <span style="color:#15803d">✓</span>`
+            : u.password !== undefined
+                ? '<span style="color:#b91c1c">ยังเป็นรหัสผ่านแบบข้อความ — Login ไม่ได้ ให้เปลี่ยนเป็น passwordHash</span>'
+                : '<span style="color:#b91c1c">ไม่มี passwordHash หรือรูปแบบไม่ถูกต้อง</span>';
+        return `<tr>
+            <td><b>${escAttr(u.username)}</b></td>
+            <td style="color:#9ca3af">${u.email ? escAttr(u.email) : '—'}</td>
+            <td>${hashCell}</td>
+            <td>${escAttr(u.role || '-')}</td>
+            <td>${u.bu ? [].concat(u.bu).map(x => `<span class="doc-bu">${escAttr(x)}</span>`).join(' ') : '<span style="color:#9ca3af">ทุก BU</span>'}</td>
+        </tr>`;
+    }).join('');
+
+    // เอกสารบังคับต่อ BU — ตาราง BU × ประเภท พร้อมสัดส่วนสินค้าที่มีอยู่แล้วในแต่ละช่อง (ช่วยตัดสินใจ)
+    const cov = stCoverage();
+    const reqBus = [...new Set([...s.allowed.bus, ...Object.keys(cov)])];
+    const reqMap = s.completeness.requiredDocs || {};
+    const reqHead = `<tr><th>BU</th><th style="text-align:right">สินค้า</th>${s.allowed.types.map(t => `<th style="text-align:center">${docTypeBadge(t)}</th>`).join('')}</tr>`;
+    const reqBody = reqBus.map(bu => {
+        const c = cov[bu] || { n: 0, t: {} };
+        const req = reqMap[bu] || [];
+        return `<tr><td><span class="doc-bu">${escAttr(bu)}</span></td><td class="num">${c.n}</td>${s.allowed.types.map(t => {
+            const have = c.t[t] || 0;
+            const on = ciIncludes(req, t);
+            return `<td style="text-align:center;${on ? 'background:#f0fdf4' : ''}"><label style="cursor:pointer;display:block">
+                <input type="checkbox" data-st-reqdoc="${escAttr(bu)}|${escAttr(t)}" ${on ? 'checked' : ''}>
+                <div style="font-size:0.65rem;color:${have ? '#4b5563' : '#d1d5db'}">${have}/${c.n}</div></label></td>`;
+        }).join('')}</tr>`;
+    }).join('');
+    const reqCard = `<div class="st-card">
+            <h2>เอกสารบังคับต่อ BU</h2>
+            ${lmMode() ? '<div class="desc" style="color:#b45309"><b>ตอนนี้ไม่ได้ใช้ตารางนี้:</b> Link Master รวมกับ Master แล้ว — เอกสารที่ต้องมีของแต่ละสินค้ามาจากการติ๊กใน Master (Mapped = Yes) แทน</div>' : ''}
+            <div class="desc">ติ๊กประเภทเอกสารที่สินค้าทุกตัวใน BU นั้น "ต้องมี" — ใช้ตรวจส่วน "สินค้าที่เอกสารยังไม่ครบ" ในหน้า Health Check · ตัวเลขใต้ช่อง = สินค้าที่มีเอกสารประเภทนั้นแล้ว / สินค้าทั้งหมดของ BU</div>
+            <div class="st-scroll" style="max-height:none"><table class="st-table"><thead>${reqHead}</thead><tbody>${reqBody}</tbody></table></div>
+            <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:8px">
+                <button type="button" class="btn-pill btn-pill-gray" data-st-req-auto title="ติ๊กให้อัตโนมัติ: ประเภทที่สินค้าเกินครึ่งหนึ่งของ BU มีอยู่แล้ว">ตั้งจากข้อมูลจริง (ประเภทที่สินค้า &gt; 50% มีแล้ว)</button>
+                <label class="st-inline"><input type="checkbox" data-st-bool="completeness.expiredCountsAsMissing" ${s.completeness.expiredCountsAsMissing ? 'checked' : ''}>นับเอกสารที่หมดอายุแล้วว่า "ยังขาด"</label>
+            </div>
+        </div>`;
+
+    elStBody.innerHTML = `
+        <div class="st-banner"><b>Mock:</b> ค่าที่บันทึกตอนนี้เก็บใน<b>เบราว์เซอร์นี้เท่านั้น</b> — ขั้นต่อไปจะย้ายไปเก็บเป็นไฟล์ settings.json บน Google Drive ให้ทุกคนใช้กติกาชุดเดียวกัน (ปุ่ม "ส่งออก settings.json" ด้านล่างได้ไฟล์หน้าตาเดียวกันนั้น)</div>
+
+        <div class="st-card">
+            <h2>รูปแบบชื่อไฟล์เอกสาร</h2>
+            <div class="desc">ประกอบรูปแบบจากบล็อก ใช้ตรวจกฎ "ชื่อไฟล์ไม่ตรงรูปแบบ" ในหน้า Health Check และอ่านวันหมดอายุ</div>
+            <div class="st-parts">${partsHtml}
+                <button type="button" class="btn-pill btn-pill-gray" data-st-part-add>+ เพิ่มส่วน</button>
+            </div>
+            <div class="st-grid2" style="margin-top:10px">
+                <div><label class="st-label" for="st-sep">ตัวคั่น</label><input type="text" id="st-sep" class="doc-input st-num" data-st-field="fileName.separator" value="${escAttr(fn.separator)}"></div>
+                <div><label class="st-label" for="st-ext">นามสกุลที่อนุญาต (คั่นด้วย ,)</label><input type="text" id="st-ext" class="doc-input" data-st-field="fileName.extensions" data-st-type="list" value="${escAttr(fn.extensions.join(', '))}"></div>
+            </div>
+            <div class="st-pattern" id="st-pattern"></div>
+            <details style="margin-top:8px">
+                <summary class="st-label" style="cursor:pointer;display:list-item">โหมดขั้นสูง (Regex) — ถ้าใส่ จะใช้แทนบล็อกด้านบน</summary>
+                <textarea class="st-textarea" data-st-field="fileName.regex" placeholder="เช่น ^(?<type>[A-Za-z]+)_(?<bu>[A-Z]+)_(?<product>.+?)(?:_Exp(?<exp>\\d{8}))?\\.(?<ext>pdf)$">${escAttr(fn.regex)}</textarea>
+                <div class="hc-note">ใช้ชื่อกลุ่ม type / bu / product / exp / ext เพื่อให้ระบบตรวจแต่ละส่วนต่อได้</div>
+            </details>
+            <div style="margin-top:12px"><label class="st-label" for="st-test">ทดสอบชื่อไฟล์</label>
+                <input type="text" id="st-test" class="doc-input" style="width:100%" value="${escAttr(stTestName)}" placeholder="${escAttr(exampleFileName(s) || 'พิมพ์ชื่อไฟล์...')}"></div>
+            <div class="st-test-result" id="st-test-result"></div>
+            <div id="st-live"></div>
+        </div>
+
+        <div class="st-card">
+            <h2>ค่าที่อนุญาต — ดึงจากข้อมูลจริงอัตโนมัติ</h2>
+            <div class="desc">ระบบสแกนไฟล์ Link Master แล้วรวบรวมค่าที่พบจริงให้ ติ๊กเพื่ออนุญาต · <span class="st-tag new">พบใหม่</span> = เจอในข้อมูลแต่ยังไม่อยู่ในรายการ (จะถูกแจ้งเป็นปัญหา) · <span class="st-tag missing">ไม่พบในข้อมูล</span> = อยู่ในรายการแต่ยังไม่มีใครใช้<br>แหล่งข้อมูล: ${escAttr(srcNote)}</div>
+            <div class="st-grid2">
+                <div><span class="st-label">ประเภทเอกสาร (คอลัมน์ ประเภทเอกสาร)</span>${stAllowTable('types', typeRows, { showFull: true })}</div>
+                <div><span class="st-label">คำนำหน้าชื่อไฟล์ → หมายถึงประเภทอะไร</span>${prefixTable}
+                    <div class="hc-note">เช่นไฟล์ GreenChoice_... ให้นับเป็นประเภท GrCh · ถ้าเลือก "ไม่อนุญาต" ชื่อไฟล์ที่ขึ้นต้นแบบนี้จะไม่ผ่านรูปแบบ</div></div>
+                <div><span class="st-label">BU</span>${stAllowTable('bus', buRows, {})}</div>
+            </div>
+        </div>
+
+        ${reqCard}
+
+        <div class="st-grid2">
+            <div class="st-card">
+                <h2>วันหมดอายุ</h2>
+                <div class="desc">ใช้ทั้งหน้า Document (สถานะ/สี) และหน้า Health Check</div>
+                <label class="st-inline">ถือว่า "ใกล้หมดอายุ" เมื่อเหลือไม่เกิน <input type="number" min="1" class="doc-input st-num" data-st-field="expiry.soonDays" data-st-type="num" value="${s.expiry.soonDays}"> วัน</label>
+                <div class="st-label" style="margin-top:10px">ประเภทที่ "ต้อง" มีวันหมดอายุในชื่อไฟล์</div>
+                <div style="display:flex;flex-wrap:wrap;gap:10px">${s.allowed.types.map(t =>
+                    `<label class="st-inline"><input type="checkbox" data-st-req="${escAttr(t)}" ${ciIncludes(s.expiry.requiredFor, t) ? 'checked' : ''}>${docTypeBadge(t)}</label>`).join('')}</div>
+            </div>
+            <div class="st-card">
+                <h2>ลิงก์</h2>
+                <div class="desc">ลิงก์ที่ไม่มีชื่อ Site เหล่านี้อยู่ในลิงก์ จะถูกแจ้งว่า "ไม่ได้อยู่ใน Site ทางการ"</div>
+                <label class="st-label">Site ทางการ (บรรทัดละ 1 Site)</label>
+                <textarea class="st-textarea" data-st-field="links.officialSites" data-st-type="lines">${escAttr(s.links.officialSites.join('\n'))}</textarea>
+                <label class="st-inline" style="margin-top:6px"><input type="checkbox" data-st-bool="links.forbidEmailParam" ${s.links.forbidEmailParam ? 'checked' : ''}>แจ้งเตือนลิงก์ที่มี email= (ลิงก์ผูกกับบุคคล)</label>
+            </div>
+            <div class="st-card">
+                <h2>ความสดของข้อมูล</h2>
+                <div class="desc">อ่านวันที่แก้ไขล่าสุดของ Master.xlsx และ Link Master.xlsx จาก Google Drive</div>
+                <label class="st-inline">เตือนเมื่อไม่ได้อัปเดตเกิน <input type="number" min="1" class="doc-input st-num" data-st-field="freshness.maxDays" data-st-type="num" value="${s.freshness.maxDays}"> วัน</label>
+            </div>
+        </div>
+
+        <div class="st-card">
+            <h2>กฎและระดับความรุนแรง</h2>
+            <div class="desc">เปิด/ปิดกฎ และกำหนดระดับ — สูง = เสี่ยงต่อการอ้างสิทธิ์ผิด · กลาง = ต้องแก้เร็ว · ต่ำ = ความสะอาดของข้อมูล (ระดับมีผลต่อการหักคะแนน: สูง 1 · กลาง 0.6 · ต่ำ 0.25)</div>
+            <div class="st-scroll" style="max-height:none"><table class="st-table"><thead><tr><th>หมวด</th><th>กฎ</th><th>เปิดใช้</th><th>ความรุนแรง</th><th>วิธีแก้ที่แนะนำ</th></tr></thead><tbody>${ruleRows}</tbody></table></div>
+        </div>
+
+        <div class="st-card">
+            <h2>ผู้ใช้งานและสิทธิ์</h2>
+            <div class="desc">สิทธิ์มี Role เดียว: ทุกคนที่ Login ได้ แก้ Setting ได้ · รายชื่อผู้ใช้อยู่ในไฟล์ users.js และเก็บรหัสผ่านเป็น Hash แล้ว (Email ยังเป็นโครงสร้าง ยังไม่ได้ใช้)</div>
+            <div class="st-grid2">
+                <div><span class="st-label">โครงสร้างตาราง Users</span>
+                    <table class="st-table"><thead><tr><th>คอลัมน์</th><th>ชนิด</th><th>ตัวอย่าง / กติกา</th></tr></thead><tbody>
+                        <tr><td><b>Username</b></td><td>ข้อความ</td><td>ห้ามซ้ำ ไม่สนตัวพิมพ์เล็ก-ใหญ่ เช่น <span class="mono">somchai</span></td></tr>
+                        <tr><td><b>Email</b></td><td>ข้อความ</td><td>อีเมลองค์กร ใช้ติดต่อ/รีเซ็ตรหัสผ่าน</td></tr>
+                        <tr><td><b>Password (Hash)</b></td><td>ข้อความ</td><td>เก็บเฉพาะค่า Hash + Salt ห้ามเก็บรหัสผ่านจริง เช่น <span class="mono">pbkdf2-sha256$600000$&lt;salt&gt;$&lt;hash&gt;</span></td></tr>
+                        <tr><td><b>Role</b></td><td>ข้อความ</td><td>ตอนนี้มีค่าเดียว: <span class="mono">editor</span> (เผื่อแยกสิทธิ์ภายหลัง)</td></tr>
+                    </tbody></table>
+                </div>
+                <div><span class="st-label">ผู้ใช้ปัจจุบัน (จาก users.js)</span>
+                    <table class="st-table"><thead><tr><th>Username</th><th>Email</th><th>Password (Hash)</th><th>Role</th><th>เห็นเอกสาร</th></tr></thead><tbody>${userRows}</tbody></table>
+                    <div class="hc-note">หมายเหตุ: users.js เป็นไฟล์ที่ใครก็เปิดอ่านได้ — การเก็บ Hash ช่วยไม่ให้เห็นรหัสผ่านตรงๆ แต่ยังไม่ใช่ระบบความปลอดภัยจริง ถ้าต้องการจริงจังควรใช้ระบบ Login ฝั่ง Server (เช่น Microsoft Entra ID)</div>
+                    <span class="st-label" style="margin-top:14px">สร้าง Hash สำหรับรหัสผ่านใหม่</span>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                        <input type="password" id="st-hash-input" class="doc-input" placeholder="พิมพ์รหัสผ่านใหม่" autocomplete="new-password" style="flex:1;min-width:180px">
+                        <button type="button" id="st-hash-btn" class="btn-pill btn-pill-gray">สร้าง Hash</button>
+                    </div>
+                    <div id="st-hash-out" class="hidden" style="margin-top:8px">
+                        <div class="copy-cell"><span class="mono" id="st-hash-value" style="word-break:break-all;font-size:0.72rem"></span></div>
+                        <div class="hc-note">นำค่านี้ไปใส่ใน users.js เป็น <span class="mono">passwordHash: '…'</span> ของผู้ใช้คนนั้น แล้ว Commit ขึ้น Git — ระบบไม่ได้เก็บรหัสผ่านที่พิมพ์ไว้ที่ใด และการสร้างใหม่ทุกครั้งจะได้ค่าไม่ซ้ำกัน (Salt สุ่ม) แต่ใช้ Login ได้เหมือนกัน</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="st-actions">
+            <span class="st-dirty" id="st-dirty"></span>
+            <button type="button" class="btn-pill btn-pill-gray" data-st-action="export">ส่งออก settings.json</button>
+            <button type="button" class="btn-pill btn-pill-gray" data-st-action="defaults">คืนค่าเริ่มต้น</button>
+            <button type="button" class="btn-pill btn-pill-gray" data-st-action="cancel" ${stDirty ? '' : 'disabled'}>ยกเลิกการแก้ไข</button>
+            <button type="button" class="bg-green-600 hover:bg-green-700 text-white px-4 py-1.5 rounded text-sm shadow-sm" data-st-action="save">บันทึก</button>
+        </div>`;
+    refreshSettingDynamic();
+}
+
+function stMarkDirty() { stDirty = true; stNotice = ''; }
+
+function stSetField(path, type, raw) {
+    const [a, b] = path.split('.');
+    let v = raw;
+    if (type === 'list') v = raw.split(',').map(x => x.trim().replace(/^\./, '')).filter(Boolean);
+    else if (type === 'lines') v = raw.split('\n').map(x => x.trim()).filter(Boolean);
+    else if (type === 'num') { v = parseInt(raw, 10); if (!(v > 0)) return; }
+    stDraft[a][b] = v;
+}
+
+function toggleInList(list, value, on) {
+    const i = list.findIndex(x => x.toLowerCase() === value.toLowerCase());
+    if (on && i < 0) list.push(value);
+    if (!on && i >= 0) list.splice(i, 1);
+}
+
+function saveSettings() {
+    appSettings = normalizeSettings(cloneSettings(stDraft));
+    try { localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(appSettings)); }
+    catch (e) { /* storage ปิดอยู่ — ค่ายังมีผลจนกว่าจะปิดหน้า */ }
+    stDraft = cloneSettings(appSettings);
+    stDirty = false;
+    stNotice = '✓ บันทึกแล้ว (ในเบราว์เซอร์นี้) — หน้า Document และ Health Check ใช้ค่าใหม่แล้ว';
+    refreshDocStatuses();
+    if (hcState.computed) computeHealth();
+    renderSettingPage();
+}
+
+elStBody.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.id === 'st-test') { stTestName = t.value; document.getElementById('st-test-result').innerHTML = stTestHtml(); return; }
+    if (t.dataset.stField) { stSetField(t.dataset.stField, t.dataset.stType, t.value); stMarkDirty(); }
+    else if (t.dataset.stPartText !== undefined) { stDraft.fileName.parts[+t.dataset.stPartText].text = t.value; stMarkDirty(); }
+    else return;
+    if (t.dataset.stField === 'fileName.separator') {
+        document.querySelectorAll('#st-body .st-sep').forEach(el => { el.textContent = t.value || '·'; });
+    }
+    stLiveDebounced();
+    refreshSettingDynamicLight();
+});
+const stLiveDebounced = debounce(() => {
+    const el = document.getElementById('st-live');
+    if (el) el.innerHTML = stLiveHtml();
+}, 200);
+function refreshSettingDynamicLight() {
+    const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+    set('st-pattern', `รูปแบบ: ${escAttr(describeFileNamePattern(stDraft.fileName))}`);
+    set('st-test-result', stTestHtml());
+    set('st-dirty', stDirtyHtml());
+    const cancel = elStBody.querySelector('[data-st-action="cancel"]');
+    if (cancel) cancel.disabled = !stDirty;
+}
+
+// การเปลี่ยนที่กระทบโครงสร้างหน้า (select / checkbox) → วาดทั้งหน้าใหม่
+elStBody.addEventListener('change', (e) => {
+    const t = e.target, ds = t.dataset;
+    const parts = stDraft.fileName.parts;
+    if (ds.stPartKey !== undefined) { parts[+ds.stPartKey] = { key: t.value, optional: parts[+ds.stPartKey].optional, text: '' }; }
+    else if (ds.stPartOpt !== undefined) { parts[+ds.stPartOpt].optional = t.checked; }
+    else if (ds.stAllow) {
+        toggleInList(stDraft.allowed[ds.stAllow], t.value, t.checked);
+        if (ds.stAllow === 'types' && !t.checked) {
+            // ประเภทที่ถูกถอดออก: ล้าง mapping คำนำหน้าและ "ต้องมีวันหมดอายุ" ที่ชี้ไปหาด้วย
+            Object.keys(stDraft.allowed.prefixMap).forEach(p => { if (stDraft.allowed.prefixMap[p].toLowerCase() === t.value.toLowerCase()) delete stDraft.allowed.prefixMap[p]; });
+            toggleInList(stDraft.expiry.requiredFor, t.value, false);
+            Object.values(stDraft.completeness.requiredDocs).forEach(list => toggleInList(list, t.value, false));
+        }
+    }
+    else if (ds.stPrefix !== undefined) {
+        const key = Object.keys(stDraft.allowed.prefixMap).find(p => p.toLowerCase() === ds.stPrefix.toLowerCase()) || ds.stPrefix;
+        if (t.value) stDraft.allowed.prefixMap[key] = t.value; else delete stDraft.allowed.prefixMap[key];
+    }
+    else if (ds.stReq) { toggleInList(stDraft.expiry.requiredFor, ds.stReq, t.checked); }
+    else if (ds.stReqdoc) {
+        const [bu, type] = ds.stReqdoc.split('|');
+        const map = stDraft.completeness.requiredDocs;
+        const key = Object.keys(map).find(k => k.toLowerCase() === bu.toLowerCase()) || bu;
+        map[key] = map[key] || [];
+        toggleInList(map[key], type, t.checked);
+    }
+    else if (ds.stBool) { const [a, b] = ds.stBool.split('.'); stDraft[a][b] = t.checked; }
+    else if (ds.stRuleOn) { stDraft.rules[ds.stRuleOn].on = t.checked; }
+    else if (ds.stRuleSev) { stDraft.rules[ds.stRuleSev].sev = t.value; }
+    else return; // ช่องข้อความจัดการใน 'input' แล้ว
+    stMarkDirty();
+    const y = elSettingPage.scrollTop;
+    renderSettingPage();
+    elSettingPage.scrollTop = y;
+});
+
+// สร้าง Hash รหัสผ่าน (การ์ด "ผู้ใช้งานและสิทธิ์") — ไม่เกี่ยวกับค่า Setting ไม่ทำให้สถานะ "ยังไม่บันทึก"
+async function stMakeHash() {
+    const inp = document.getElementById('st-hash-input'), btn = document.getElementById('st-hash-btn');
+    if (!inp || !inp.value) { if (inp) inp.focus(); return; }
+    if (!pwCryptoReady()) { alert('เบราว์เซอร์นี้สร้าง Hash ไม่ได้ (ต้องเปิดผ่าน https)'); return; }
+    btn.disabled = true; btn.textContent = 'กำลังสร้าง…';
+    try {
+        const h = await hashPassword(inp.value);
+        inp.value = '';
+        document.getElementById('st-hash-value').innerHTML = `${escAttr(h)}${copyBtn(h, 'Hash')}`;
+        document.getElementById('st-hash-out').classList.remove('hidden');
+    } finally { btn.disabled = false; btn.textContent = 'สร้าง Hash'; }
+}
+elStBody.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'st-hash-input') { e.preventDefault(); stMakeHash(); } });
+
+elStBody.addEventListener('click', (e) => {
+    if (e.target.closest('#st-hash-btn')) { stMakeHash(); return; }
+    const cp = e.target.closest('[data-copy]');
+    if (cp) { handleCopyClick(cp); return; }
+    const t = e.target.closest('button');
+    if (!t) return;
+    const ds = t.dataset;
+    const y = elSettingPage.scrollTop;
+    if (ds.stPartAdd !== undefined) {
+        const used = new Set(stDraft.fileName.parts.map(p => p.key));
+        const next = ['type', 'bu', 'product', 'exp'].find(k => !used.has(k)) || 'text';
+        stDraft.fileName.parts.push({ key: next, optional: next === 'exp', text: '' });
+    } else if (ds.stPartDel !== undefined) {
+        if (stDraft.fileName.parts.length <= 1) return;
+        stDraft.fileName.parts.splice(+ds.stPartDel, 1);
+    } else if (ds.stAcceptAll) {
+        const found = detectValues(docState.docs, stDraft)[ds.stAcceptAll];
+        found.forEach((_, v) => toggleInList(stDraft.allowed[ds.stAcceptAll], v, true));
+    } else if (ds.stReqAuto !== undefined) {
+        const cov = stCoverage();
+        const map = {};
+        Object.entries(cov).forEach(([bu, c]) => {
+            map[bu] = stDraft.allowed.types.filter(t => (c.t[t] || 0) / c.n > 0.5);
+        });
+        stDraft.completeness.requiredDocs = map;
+    } else if (ds.stGoto) {
+        hcState.rule = ds.stGoto;
+        elHcCat.value = ''; elHcSev.value = ''; elHcBu.value = ''; elHcSearch.value = '';
+        showPage('health');
+        return;
+    } else if (ds.stAction === 'save') { saveSettings(); elSettingPage.scrollTop = y; return; }
+    else if (ds.stAction === 'cancel') { stDraft = cloneSettings(appSettings); stDirty = false; stNotice = ''; }
+    else if (ds.stAction === 'defaults') {
+        if (!confirm('คืนค่าทุกอย่างเป็นค่าเริ่มต้น? (ยังไม่บันทึกจนกว่าจะกด "บันทึก")')) return;
+        stDraft = cloneSettings(DEFAULT_SETTINGS); stMarkDirty();
+    } else if (ds.stAction === 'export') {
+        const blob = new Blob([JSON.stringify(normalizeSettings(stDraft), null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'settings.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        return;
+    } else return;
+    if (!ds.stAction) stMarkDirty();
+    renderSettingPage();
+    elSettingPage.scrollTop = y;
+});

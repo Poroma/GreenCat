@@ -174,8 +174,18 @@ Export จากหน้า Document    ──►  โหมด Link Master   �
 
 | ไฟล์ | เนื้อหา |
 |---|---|
-| `index.html` | เว็บหลักทั้งหมด (Main, Login, ฟอร์มขอข้อมูล, Document, Health Check, Setting) — โครง HTML + JavaScript |
+| `index.html` | โครง HTML ของเว็บหลัก (Main, Login, ฟอร์มขอข้อมูล, Document, Health Check, Setting) + รายการไฟล์ที่ต้องโหลด |
 | `css/site.css` | หน้าตา (CSS) ของ `index.html` ทั้งหมด |
+| `js/core.js` | ค่าคงที่ (File ID, API Key), อ่านไฟล์จาก Drive, Cache, ตัวแปรกลาง |
+| `js/login.js` | Login, รหัสผ่าน, สิทธิ์ BU, การรวม Master × Link Master |
+| `js/main-table.js` | หน้า Main: โหลด Master, ตาราง, ตัวกรอง, ปรับขนาดคอลัมน์, เมนูสลับหน้า |
+| `js/rules.js` | กติกา Health Check (ค่าเริ่มต้น `DEFAULT_SETTINGS` + ค่าที่บันทึก) |
+| `js/documents.js` | หน้า Document + Export / Export Admin |
+| `js/health.js` | หน้า Health Check |
+| `js/setting-page.js` | หน้า Setting |
+| `js/lead-form.js` | ฟอร์มขอข้อมูลสินค้า (External) |
+| `js/product-docs.js` | Pop-up เอกสารของสินค้า + Highlight คอลัมน์ |
+| `js/boot.js` | เริ่มระบบ (ต้องโหลดเป็นไฟล์สุดท้าย) |
 | `Convert/index.html` | หน้าแปลงไฟล์ + บันทึกขึ้น Drive |
 | `users.js` | รายชื่อผู้ใช้ Internal (`GATE_USERS`) เก็บรหัสผ่านเป็น Hash (`passwordHash`) |
 | `linkmaster.js` | กติการวม Master × Link Master, ตรวจไฟล์อัปโหลด, สร้างไฟล์ Export (ใช้ร่วมกันทั้ง `index.html` และ `Convert/index.html`) |
@@ -190,13 +200,13 @@ Export จากหน้า Document    ──►  โหมด Link Master   �
 | ต้องการเปลี่ยน | แก้ที่ |
 |---|---|
 | เพิ่ม/ลบผู้ใช้ Internal หรือเปลี่ยนรหัสผ่าน | `users.js` → `GATE_USERS` (ดูหัวข้อ "เพิ่มผู้ใช้ / เปลี่ยนรหัสผ่าน") |
-| ไฟล์ Master บน Drive | `DRIVE_FILE_ID` ใน `index.html` และ `MASTER_DRIVE_FILE_ID` ใน `Convert/index.html` |
-| ไฟล์ Link Master บน Drive | `LINKED_DRIVE_FILE_ID` **ทั้งสองไฟล์** (`index.html` และ `Convert/index.html`) |
-| API Key สำหรับอ่าน Drive | `GOOGLE_API_KEY` **ทั้งสองไฟล์** (`index.html` และ `Convert/index.html`) |
+| ไฟล์ Master บน Drive | `DRIVE_FILE_ID` ใน `js/core.js` และ `MASTER_DRIVE_FILE_ID` ใน `Convert/index.html` |
+| ไฟล์ Link Master บน Drive | `LINKED_DRIVE_FILE_ID` **ทั้งสองไฟล์** (`js/core.js` และ `Convert/index.html`) |
+| API Key สำหรับอ่าน Drive | `GOOGLE_API_KEY` **ทั้งสองไฟล์** (`js/core.js` และ `Convert/index.html`) |
 | คำใน Document → ประเภทเอกสาร (เช่นตัดสินใจประเภทของ Recycled Content แล้ว) | `LABEL_TO_TYPE` และ `TYPE_FULL` ใน `linkmaster.js` |
 | OAuth Client สำหรับบันทึกขึ้น Drive | `GOOGLE_OAUTH_CLIENT_ID` ใน `Convert/index.html` |
-| ปลายทางฟอร์มขอข้อมูล, ลิงก์ LINE, Privacy Notice, ข้อความติดต่อ | `LEAD_FORM_CONFIG` ใน `index.html` |
-| กติกา Health Check | หน้า Setting (หรือค่าเริ่มต้น `DEFAULT_SETTINGS` ใน `index.html`) |
+| ปลายทางฟอร์มขอข้อมูล, ลิงก์ LINE, Privacy Notice, ข้อความติดต่อ | `LEAD_FORM_CONFIG` ใน `js/lead-form.js` |
+| กติกา Health Check | หน้า Setting (หรือค่าเริ่มต้น `DEFAULT_SETTINGS` ใน `js/rules.js`) |
 
 ---
 
@@ -248,11 +258,12 @@ python -m http.server 8000
 
 ### ข้อควรระวังเวลาแก้โค้ด
 
-- `index.html` ใช้ Line ending แบบ **CRLF** ให้คงไว้แบบเดิม
+- ไฟล์โค้ดทุกไฟล์ใช้ Line ending แบบ **CRLF** ให้คงไว้แบบเดิม
+- สคริปต์ใน `js/` ใช้ตัวแปร/ฟังก์ชันร่วมกัน (ไม่ใช่ Module) **ลำดับ `<script src>` ท้าย `index.html` สำคัญ:** โค้ดที่รันทันทีตอนโหลดไฟล์ใช้ได้เฉพาะของที่ประกาศในไฟล์ก่อนหน้า · การเริ่มระบบ (Login ค้าง → โหลด Master) อยู่ใน `js/boot.js` ซึ่งต้องอยู่ท้ายสุด
 - หัวตารางกับเนื้อตารางเป็นคนละ `<table>` กัน และคุมความกว้างด้วย `<colgroup>` อย่าเพิ่ม padding/เนื้อหาที่ดันความกว้างคอลัมน์
 - คอลัมน์ข้อมูลสินค้าทางซ้ายใช้ `position: sticky` + ค่า `left` ที่คำนวณจาก JS **ห้ามตั้ง `position` อื่นทับ** ไม่งั้นคอลัมน์จะเลื่อนผิดตำแหน่ง
-- เงื่อนไขโหมดกระชับมี 2 ที่ต้องแก้ให้ตรงกัน: `@media (max-width: 1500px), (max-height: 820px)` ใน `css/site.css` และ `COMPACT_MQ` ใน `index.html`
-- แก้ `css/site.css` แล้วให้เปลี่ยนเลข `?v=` ที่ `<link rel="stylesheet" href="css/site.css?v=...">` ใน `index.html` ด้วย (เช่นวันที่แก้) ไม่งั้นเบราว์เซอร์ผู้ใช้อาจใช้ CSS เก่าที่จำไว้
+- เงื่อนไขโหมดกระชับมี 2 ที่ต้องแก้ให้ตรงกัน: `@media (max-width: 1500px), (max-height: 820px)` ใน `css/site.css` และ `COMPACT_MQ` ใน `js/main-table.js`
+- แก้ `css/site.css` หรือไฟล์ใน `js/` แล้วให้เปลี่ยนเลข `?v=` ของไฟล์นั้นใน `index.html` ด้วย (เช่นวันที่แก้) ไม่งั้นเบราว์เซอร์ผู้ใช้อาจใช้ไฟล์เก่าที่จำไว้
 
 ---
 

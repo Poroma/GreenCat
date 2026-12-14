@@ -437,9 +437,9 @@ function extractRecords(sheet) {
 const GOOGLE_OAUTH_CLIENT_ID = "356081706685-1t4c8mumsvnq5u3qbo6hm5g6ub4uj63r.apps.googleusercontent.com";
 const MASTER_DRIVE_FILE_ID = "1kRJaUJiaA3NmBwj48IcKWhs4Fqs2I_hg";
 // File ID ของไฟล์ Link Master บน Google Drive ("Link Master.xlsx" รูปแบบใหม่ มีคอลัมน์ สถานะ Active/Inactive — ต้องเป็น .xlsx
-// แชร์ Anyone with the link: Viewer) — ถ้าเปลี่ยนไฟล์ ต้องแก้ค่าเดียวกันที่ LINKED_DRIVE_FILE_ID ใน ../index.html ด้วย
+// แชร์ Anyone with the link: Viewer) — ถ้าเปลี่ยนไฟล์ ต้องแก้ค่าเดียวกันที่ LINKED_DRIVE_FILE_ID ใน ../js/core.js ด้วย
 const LINKED_DRIVE_FILE_ID = "1eKrACeoWriyWRKC1dLk8QmuycPLQmVX7";
-// API Key สำหรับอ่านไฟล์บน Drive ที่แชร์ Anyone with the link (ค่าเดียวกับ GOOGLE_API_KEY ใน ../index.html)
+// API Key สำหรับอ่านไฟล์บน Drive ที่แชร์ Anyone with the link (ค่าเดียวกับ GOOGLE_API_KEY ใน ../js/core.js)
 const GOOGLE_API_KEY = "AIzaSyA40JDSQZfoaMOmHLfw_SxHdt0aXQX9T7k";
 
 async function driveGet(fileId) {
