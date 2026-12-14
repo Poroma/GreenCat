@@ -518,23 +518,80 @@ function exportDocuments() {
 // โหมด Link Master: Export = Sheet "Link Master" (ผลรวมกับ Master ล่าสุด — ผู้ใช้ที่จำกัด BU ได้เฉพาะ BU ตัวเอง)
 //   แก้ Link / สถานะในไฟล์นี้ แล้วอัปโหลดที่หน้า Convert โหมด Link Master ได้เลย
 //   Export Admin (role admin) = + อ่านก่อน / สรุปตาม BU / Doc Type Mapping / ต้องตรวจสอบ
-function exportLinkMaster(admin) {
-    const lm = docState.lm;
+//   ก่อน Export เช็คกับ Drive ทุกครั้ง (freshLinkMasterForExport) — ได้ไฟล์ล่าสุดเสมอแม้เปิดแท็บค้างไว้
+async function exportLinkMaster(admin, btn) {
+    if (btn) { btn.disabled = true; btn.classList.add('opacity-60', 'cursor-wait'); }
+    try {
+        let fresh;
+        try {
+            fresh = await freshLinkMasterForExport();
+        } catch (err) {
+            console.error('เช็คข้อมูลล่าสุดก่อน Export ไม่สำเร็จ:', err);
+            const at = docState.linkTime ? ` (Link Master ณ ${fmtDataTime(docState.linkTime)})` : '';
+            if (!confirm(`เช็คข้อมูลล่าสุดกับ Google Drive ไม่ได้ (${err.message})\n\nExport ข้อมูลที่โหลดไว้ในหน้านี้แทน${at} หรือไม่?`)) return;
+            fresh = { lm: docState.lm, masterTime: masterModifiedTime, linkTime: docState.linkTime };
+        }
+        if (!fresh.lm) { alert('ไฟล์ Link Master บน Drive ไม่ใช่รูปแบบใหม่ (Sheet "Link Master") — Export ไม่ได้'); return; }
+        buildLinkMasterFile(admin, fresh);
+    } finally {
+        if (btn) { btn.disabled = false; btn.classList.remove('opacity-60', 'cursor-wait'); }
+    }
+}
+
+// ถามเวลาแก้ไขล่าสุดของ Master + Link Master บน Drive (เร็ว ไม่ต้องดาวน์โหลด) แล้วโหลดใหม่เฉพาะไฟล์ที่เปลี่ยน
+//   Link Master เปลี่ยน → โหลดใหม่ หน้า Document / Health Check เปลี่ยนตาม
+//   Master เปลี่ยน → รวมกับ Master ใหม่สำหรับไฟล์ Export · ตาราง Main สลับเป็นข้อมูลใหม่ให้เลยถ้ายังไม่ได้กรอง/Highlight
+//                    ถ้ากำลังใช้อยู่ ขึ้นปุ่ม "มีข้อมูลใหม่" ให้กดเอง (แบบเดียวกับตอนเปิดเว็บ)
+async function freshLinkMasterForExport() {
+    if (docState.source.kind !== 'live') return { lm: docState.lm, masterTime: masterModifiedTime, linkTime: docState.linkTime };
+    const [mTime, lTime] = await Promise.all([driveModifiedTime(DRIVE_FILE_ID), driveModifiedTime(LINKED_DRIVE_FILE_ID)]);
+    let masterRows = masterRawRows, masterTime = masterModifiedTime;
+    if (mTime !== masterModifiedTime) {
+        const buffer = await driveDownload(DRIVE_FILE_ID);
+        masterRows = parseXlsxArrayBuffer(buffer);
+        masterTime = mTime;
+        await cacheSet(`master:${DRIVE_FILE_ID}`, { modifiedTime: mTime, fetchedAt: Date.now(), buffer });
+        if (!masterTouched) applyMasterRows(masterRows, mTime, 'updated');
+        else { pendingMaster = { rows: masterRows, modifiedTime: mTime }; setDataStamp(masterModifiedTime, 'update-available'); }
+    }
+    if (lTime !== docState.linkTime) {
+        const buffer = await driveDownload(LINKED_DRIVE_FILE_ID);
+        const docs = parseLinkedMasterBuffer(buffer);
+        await cacheSet(`linked:${LINKED_DRIVE_FILE_ID}`, { modifiedTime: lTime, fetchedAt: Date.now(), buffer });
+        setAllDocs(docs);
+        docState.linkTime = lTime;
+        docState.source = { kind: 'live', label: linkedSourceLabel(lTime) };
+        docState.focus = null;
+        buildDocFilterOptions();
+        onDocsChanged();
+        if (!elDocPage.classList.contains('page-hidden')) renderDocumentPage();
+    }
+    let lm = docState.lm;
+    if (lm && masterRows !== masterRawRows) { // Master ใหม่ยังไม่ได้ใช้กับหน้าจอ — รวมใหม่เฉพาะไฟล์ Export
+        const required = LinkMaster.buildRequired(masterRows);
+        lm = LinkMaster.merge(required, docState.lmRows);
+        lm.required = required;
+    }
+    return { lm, masterTime, linkTime: docState.linkTime };
+}
+
+function buildLinkMasterFile(admin, fresh) {
+    const lm = fresh.lm;
     const rows = lm.rows.filter(r => admin || inDocScope(r.bu));
     if (!rows.length) { alert('ไม่มีข้อมูล Link Master'); return; }
     const wb = LinkMaster.buildWorkbook(XLSX, rows, {
         admin, required: lm.required, soonDays: docSoonDays(),
-        meta: { masterTime: masterModifiedTime, linkTime: docState.linkTime }
+        meta: { masterTime: fresh.masterTime, linkTime: fresh.linkTime }
     });
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
     XLSX.writeFile(wb, `Link Master${admin ? ' (Admin)' : ''}_${stamp}.xlsx`, { compression: true });
 }
-document.getElementById('doc-export').addEventListener('click', () => docState.lm ? exportLinkMaster(false) : exportDocuments());
+document.getElementById('doc-export').addEventListener('click', e => docState.lm ? exportLinkMaster(false, e.currentTarget) : exportDocuments());
 document.getElementById('doc-export-admin').addEventListener('click', () => {
     if (!gateIsAdmin) return;
     if (!docState.lm) { alert('Export Admin ใช้ได้กับไฟล์ Link Master รูปแบบใหม่เท่านั้น'); return; }
-    exportLinkMaster(true);
+    exportLinkMaster(true, document.getElementById('doc-export-admin'));
 });
 document.getElementById('doc-load-local').addEventListener('click', () => elDocFileInput.click());
 elDocFileInput.addEventListener('change', (e) => {
