@@ -8,10 +8,6 @@
 //             3) ข้อมูลตัวอย่าง (Mock) ถ้ายังไม่มีข้อ 1 — ข้อมูล Mock เป็นชื่อสมมติทั้งหมด ไม่มีลิงก์จริง
 // มี 3 ไอเดียการแสดงผลให้เลือกดู: การ์ดสินค้า / Matrix ความครบถ้วน / รายการเอกสาร + วันหมดอายุ
 // ============================================================================
-const DOC_TYPE_COLORS = {
-    CFP: '#16a34a', EPD: '#2563eb', GrCh: '#0d9488', Asb: '#6b7280', CFR: '#7c3aed',
-    SRI: '#ea580c', Ther: '#dc2626', VOC: '#db2777', Acous: '#4f46e5'
-};
 // จำนวนวันที่ถือว่า "ใกล้หมดอายุ" ตั้งได้ที่หน้า Setting (ค่าเริ่มต้น 180 วัน)
 function docSoonDays() { return appSettings.expiry.soonDays; }
 const DOC_STATUS_LABEL = { expired: 'หมดอายุ', soon: 'ใกล้หมดอายุ', ok: 'ยังไม่หมดอายุ', none: 'ไม่ระบุวันหมดอายุ' };
@@ -30,7 +26,16 @@ const elDocView = document.getElementById('doc-view');
 const elDocFileInput = document.getElementById('doc-file-input');
 
 function startOfToday() { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }
-function docTypeColor(code) { return DOC_TYPE_COLORS[code] || '#9ca3af'; }
+// สี Tag ประเภทเอกสาร: ค่าเริ่มต้น (linkmaster.js) → Sheet "Doc Types" ในไฟล์ Link Master → ที่แก้ในหน้า Setting (ยังไม่อัปโหลด)
+let typeColorCache = null; // ล้างเมื่อโหลดไฟล์ใหม่ / บันทึก Setting
+function docTypeColor(code) {
+    if (!typeColorCache) {
+        const m = LinkMaster.applyTypes(LinkMaster.makeMapping(docState.lmFileMap), lmLocalTypes());
+        typeColorCache = {};
+        Object.keys(m.colors).forEach(c => { typeColorCache[c.toLowerCase()] = m.colors[c]; });
+    }
+    return typeColorCache[String(code).toLowerCase()] || LinkMaster.DEFAULT_COLOR;
+}
 function fmtThaiDate(d) { return d ? d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'; }
 
 // ชื่อไฟล์เอกสารส่วนใหญ่มีวันหมดอายุฝังอยู่ เช่น "EPD_..._Exp20290806.pdf" → 6 ส.ค. 2029
@@ -131,8 +136,20 @@ function parseLinkMasterV2(sheet, fileMap) {
 }
 
 // การผูก ข้อความ Document → ประเภทเอกสาร ที่ใช้จริง = ค่าเริ่มต้นในโค้ด → Sheet "Doc Type Mapping" ในไฟล์ → ที่แก้ในหน้า Setting (ยังไม่อัปโหลด)
-function lmMapping(fileMap, labelMap) {
-    return LinkMaster.makeMapping(fileMap, labelMap === undefined ? (appSettings.labelMap || {}) : labelMap);
+function lmMapping(fileMap, labelMap, settings) {
+    return LinkMaster.applyTypes(LinkMaster.makeMapping(fileMap, labelMap === undefined ? (appSettings.labelMap || {}) : labelMap), lmLocalTypes(settings));
+}
+// ชื่อเต็ม / สี ที่แก้ในหน้า Setting (ยังไม่อัปโหลด) → { รหัสตัวพิมพ์เล็ก: { code, full, color } }
+function lmLocalTypes(settings) {
+    const s = settings || appSettings, out = {};
+    const put = (code, k, v) => { const lc = code.toLowerCase(); out[lc] = out[lc] || { code, full: '', color: '' }; out[lc][k] = v; };
+    Object.entries(s.typeNames || {}).forEach(([c, v]) => put(c, 'full', v));
+    Object.entries(s.typeColors || {}).forEach(([c, v]) => put(c, 'color', v));
+    return out;
+}
+// ประเภทที่ควรอยู่ใน Sheet "Doc Types" ตอน Export แม้ยังไม่มีข้อความไหนผูก (เช่น RC ที่เพิ่มในหน้า Setting)
+function lmExtraTypes() {
+    return [...appSettings.allowed.types, ...Object.keys(appSettings.typeNames || {}), ...Object.keys(appSettings.typeColors || {})];
 }
 // ที่แก้ในหน้า Setting และไฟล์บน Drive ผูกตรงกันแล้ว (อัปโหลดผ่านหน้า Convert แล้ว) → ไม่ต้องจำไว้อีก
 function lmPruneLabelMap(fileMap) {
@@ -142,8 +159,18 @@ function lmPruneLabelMap(fileMap) {
         const b = base.get(lc), e = lm[lc];
         return b && (b.type || '') === (e.type || '') && (!e.type || !e.full || (b.full || '') === e.full);
     });
-    if (!done.length) return;
+    // ชื่อเต็ม / สี ที่ไฟล์บน Drive ตรงกันแล้ว
+    const fileTypes = fileMap.types || new Map();
+    const doneTypes = [];
+    [['typeNames', 'full'], ['typeColors', 'color']].forEach(([key, field]) => Object.keys(appSettings[key] || {}).forEach(code => {
+        const t = fileTypes.get(code.toLowerCase());
+        const v = appSettings[key][code];
+        if (t && (field === 'color' ? LinkMaster.normColor(t.color) === LinkMaster.normColor(v) : t.full === v)) doneTypes.push([key, code]);
+    }));
+    if (!done.length && !doneTypes.length) return;
     done.forEach(lc => { delete appSettings.labelMap[lc]; if (!stDirty && stDraft && stDraft.labelMap) delete stDraft.labelMap[lc]; });
+    doneTypes.forEach(([key, code]) => { delete appSettings[key][code]; if (!stDirty && stDraft && stDraft[key]) delete stDraft[key][code]; });
+    typeColorCache = null;
     try { localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(appSettings)); } catch (e) { /* storage ปิดอยู่ */ }
 }
 
@@ -637,7 +664,7 @@ function buildLinkMasterFile(admin, fresh) {
     const rows = lm.rows.filter(r => admin || inDocScope(r.bu));
     if (!rows.length) { alert('ไม่มีข้อมูล Link Master'); return; }
     const wb = LinkMaster.buildWorkbook(XLSX, rows, {
-        admin, required: lm.required, soonDays: docSoonDays(),
+        admin, required: lm.required, soonDays: docSoonDays(), extraTypes: lmExtraTypes(),
         meta: { masterTime: fresh.masterTime, linkTime: fresh.linkTime }
     });
     const d = new Date();

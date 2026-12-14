@@ -45,7 +45,8 @@ function setAllDocs(all) {
     docState.lmMeta = all.meta || null; // สรุปแถวของ Link Master รูปแบบใหม่ (Active / Inactive / ยังไม่มีไฟล์)
     docState.lm = all.lm || null;       // ผลรวม Master × Link Master (แถวที่ใช้จริง) — null = ไฟล์รูปแบบเดิม
     docState.lmRows = all.lmRows || null;
-    docState.lmFileMap = all.lmFileMap || null; // Sheet "Doc Type Mapping" ในไฟล์ (null = ไม่มี → ใช้ค่าเริ่มต้นในโค้ด)
+    docState.lmFileMap = all.lmFileMap || null; // Sheet "Doc Type Mapping" (+ .types = Sheet "Doc Types") ในไฟล์ (null = ไม่มี → ใช้ค่าเริ่มต้นในโค้ด)
+    typeColorCache = null;
     docState.allDocs = all;
     docState.docs = scopeDocs(all);
 }
