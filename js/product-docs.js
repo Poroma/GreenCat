@@ -62,7 +62,7 @@ function pdocDocRow(d) {
         : `<div class="pdoc-row no-url" title="ไม่มีลิงก์ URL">${inner}<span class="exp">ไม่มีลิงก์</span></div>`;
 }
 
-// เอกสารบังคับของ BU (ตามหน้า Setting) — มีแล้ว / หมดอายุ / ขาด
+// เอกสารที่ต้องมี (Link Master: ตามที่ Master ติ๊ก · รูปแบบเดิม: เอกสารบังคับต่อ BU ค่าเริ่มต้น) — มีแล้ว / หมดอายุ / ขาด
 function pdocRequiredLine(p) {
     if (lmMode()) {
         const e = lmProducts(false).find(x => x.p.pkey === p.pkey);

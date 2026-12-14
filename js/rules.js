@@ -26,7 +26,7 @@ const HC_CATEGORIES = [
 
 // กฎการตรวจทั้งหมด — sev = ระดับความรุนแรงเริ่มต้น (เปลี่ยน/ปิดได้ในหน้า Setting)
 const HC_RULES = {
-    doc_missing:     { cat: 'completeness', sev: 'high', label: 'ขาดเอกสารบังคับ', fix: 'จัดทำ/อัปโหลดเอกสาร แล้วเพิ่มแถวในไฟล์ Directory (ประเภทที่บังคับตั้งในหน้า Setting)' },
+    doc_missing:     { cat: 'completeness', sev: 'high', label: 'ขาดเอกสารบังคับ', fix: 'ใส่ชื่อไฟล์ + URL ใน Link Master (Export หน้า Document → แก้ → อัปโหลดที่หน้า Convert) · ถ้าไม่ต้องใช้ ตั้งแถวนั้นเป็น Inactive หรือเอาติ๊กออกใน Master' },
     req_type:        { cat: 'completeness', sev: 'medium', label: 'ไม่ระบุประเภทเอกสาร', fix: 'กรอกคอลัมน์ ประเภทเอกสาร* ในไฟล์ Directory' },
     req_bu:          { cat: 'completeness', sev: 'medium', label: 'ไม่ระบุ BU', fix: 'กรอกคอลัมน์ BUs*' },
     req_name_th:     { cat: 'completeness', sev: 'low',    label: 'ไม่มีชื่อสินค้า [TH] (คอลัมน์บังคับ *)', fix: 'กรอกคอลัมน์ [TH] Product Name/ Display Name*' },

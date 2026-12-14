@@ -155,10 +155,10 @@ function runHealthChecks(docs, s, meta) {
     return issues;
 }
 
-// ความครบของเอกสารรายสินค้า เทียบกับ "เอกสารบังคับต่อ BU" ในหน้า Setting
+// ความครบของเอกสารรายสินค้า — ไฟล์รูปแบบเดิม: เทียบกับ "เอกสารบังคับต่อ BU" (DEFAULT_SETTINGS ใน rules.js ไม่มีหน้าแก้แล้ว)
 // คืนเฉพาะสินค้าที่ BU มีเอกสารบังคับ: { p, required, have, expired, missing }
 // โหมด Link Master (รวมกับ Master แล้ว): เอกสารที่ต้องมี = ประเภทที่ Master ติ๊กให้สินค้านั้น (แถว Active)
-// แทน "เอกสารบังคับต่อ BU" ในหน้า Setting · นับสินค้าที่ยังไม่มีเอกสารเลยด้วย
+// แทน "เอกสารบังคับต่อ BU" · นับสินค้าที่ยังไม่มีเอกสารเลยด้วย
 function lmMode() { return !!(docState.lm && docState.lm.merged); }
 // สินค้าทุกตัวที่มีแถว Active (scoped = เฉพาะ BU ที่ผู้ใช้เห็น) + เอกสารของสินค้านั้น
 function lmProducts(scoped) {
@@ -404,7 +404,7 @@ function renderProductCompleteness() {
     const cat = elHcCat.value;
     if (cat && cat !== 'completeness') return '';
     const all = hcState.completeness;
-    if (!all.length) return `<div class="hc-pending-box">${lmMode() ? 'Master ยังไม่ได้ติ๊กเอกสารให้สินค้าใดเลย' : 'ยังไม่ได้ตั้ง "เอกสารบังคับต่อ BU" ในหน้า Setting'}</div>`;
+    if (!all.length) return `<div class="hc-pending-box">${lmMode() ? 'Master ยังไม่ได้ติ๊กเอกสารให้สินค้าใดเลย' : 'ไม่มีเอกสารบังคับสำหรับ BU ในไฟล์นี้ (ค่าเริ่มต้นในโค้ด)'}</div>`;
     const bu = elHcBu.value, q = elHcSearch.value.trim().toLowerCase(), mt = hcState.missType;
     const scope = all.filter(pc => (!bu || pc.p.bu === bu) &&
         (!q || [pc.p.group, ...pc.p.names, ...pc.p.skus].some(x => x && x.toLowerCase().includes(q))));
@@ -446,7 +446,7 @@ function renderProductCompleteness() {
             </tr></thead><tbody>${rows}</tbody></table></div>${more}`
         : '<div class="doc-empty">ทุกสินค้าตามตัวกรองมีเอกสารบังคับครบ 🎉</div>';
     return `<div class="hc-section-title">สินค้าที่เอกสารยังไม่ครบ
-            <span class="sub">ครบ <b class="${hcScoreClass(pct)}">${complete}/${scope.length}</b> สินค้า (${pct}%) · ยังไม่ครบ ${scope.length - complete} สินค้า · ${lmMode() ? 'เทียบกับเอกสารที่ Master ติ๊กไว้ (Link Master แถว Active)' : 'เทียบกับ "เอกสารบังคับต่อ BU" ในหน้า Setting'}${appSettings.completeness.expiredCountsAsMissing ? ' · เอกสารหมดอายุนับเป็นขาด' : ''}</span></div>
+            <span class="sub">ครบ <b class="${hcScoreClass(pct)}">${complete}/${scope.length}</b> สินค้า (${pct}%) · ยังไม่ครบ ${scope.length - complete} สินค้า · ${lmMode() ? 'เทียบกับเอกสารที่ Master ติ๊กไว้ (Link Master แถว Active)' : 'เทียบกับเอกสารบังคับต่อ BU (ค่าเริ่มต้น สำหรับไฟล์ Link Master รูปแบบเดิม)'}${appSettings.completeness.expiredCountsAsMissing ? ' · เอกสารหมดอายุนับเป็นขาด' : ''}</span></div>
         <div class="hc-rules">${typeChips}</div>
         ${table}
         <div class="hc-note">${lmMode() ? 'นับทุกสินค้าที่ Master ติ๊กเอกสารไว้ รวมสินค้าที่ยังไม่มีเอกสารเลย · ไม่ต้องใช้เอกสารไหน ให้ตั้งแถวนั้นเป็น Inactive ใน Link Master (อัปโหลดผ่านหน้า Convert)' : 'นับเฉพาะสินค้าที่มีอยู่ใน Link Master แล้ว — สินค้าที่อยู่ในหน้า Main แต่ไม่มีเอกสารเลย จะตรวจได้หลังตกลงรหัสจับคู่สินค้า'}</div>`;

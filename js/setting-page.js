@@ -38,17 +38,6 @@ function detectValues(docs, s) {
     return { types, prefixes, bus };
 }
 
-// ต่อ BU: จำนวนสินค้า และจำนวนสินค้าที่มีเอกสารแต่ละประเภท (ไม่นับเอกสารที่หมดอายุแล้ว)
-function stCoverage() {
-    const out = {};
-    groupDocsByProduct(docState.docs).forEach(p => {
-        const c = (out[p.bu] = out[p.bu] || { n: 0, t: {} });
-        c.n++;
-        new Set(p.docs.filter(d => d.status !== 'expired').map(d => d.typeCode)).forEach(t => { c.t[t] = (c.t[t] || 0) + 1; });
-    });
-    return out;
-}
-
 // ผลของรูปแบบชื่อไฟล์ (ฉบับร่าง) กับข้อมูลจริง — ไม่นับช่องที่เป็น URL หรือหลายไฟล์ในช่องเดียว (มีกฎแยก)
 function stLiveStats() {
     const compiled = buildFileNameRegex(stDraft.fileName);
@@ -192,33 +181,6 @@ function renderSettingPage() {
         </tr>`;
     }).join('');
 
-    // เอกสารบังคับต่อ BU — ตาราง BU × ประเภท พร้อมสัดส่วนสินค้าที่มีอยู่แล้วในแต่ละช่อง (ช่วยตัดสินใจ)
-    const cov = stCoverage();
-    const reqBus = [...new Set([...s.allowed.bus, ...Object.keys(cov)])];
-    const reqMap = s.completeness.requiredDocs || {};
-    const reqHead = `<tr><th>BU</th><th style="text-align:right">สินค้า</th>${s.allowed.types.map(t => `<th style="text-align:center">${docTypeBadge(t)}</th>`).join('')}</tr>`;
-    const reqBody = reqBus.map(bu => {
-        const c = cov[bu] || { n: 0, t: {} };
-        const req = reqMap[bu] || [];
-        return `<tr><td><span class="doc-bu">${escAttr(bu)}</span></td><td class="num">${c.n}</td>${s.allowed.types.map(t => {
-            const have = c.t[t] || 0;
-            const on = ciIncludes(req, t);
-            return `<td style="text-align:center;${on ? 'background:#f0fdf4' : ''}"><label style="cursor:pointer;display:block">
-                <input type="checkbox" data-st-reqdoc="${escAttr(bu)}|${escAttr(t)}" ${on ? 'checked' : ''}>
-                <div style="font-size:0.65rem;color:${have ? '#4b5563' : '#d1d5db'}">${have}/${c.n}</div></label></td>`;
-        }).join('')}</tr>`;
-    }).join('');
-    const reqCard = `<div class="st-card">
-            <h2>เอกสารบังคับต่อ BU</h2>
-            ${lmMode() ? '<div class="desc" style="color:#b45309"><b>ตอนนี้ไม่ได้ใช้ตารางนี้:</b> Link Master รวมกับ Master แล้ว — เอกสารที่ต้องมีของแต่ละสินค้ามาจากการติ๊กใน Master (Mapped = Yes) แทน</div>' : ''}
-            <div class="desc">ติ๊กประเภทเอกสารที่สินค้าทุกตัวใน BU นั้น "ต้องมี" — ใช้ตรวจส่วน "สินค้าที่เอกสารยังไม่ครบ" ในหน้า Health Check · ตัวเลขใต้ช่อง = สินค้าที่มีเอกสารประเภทนั้นแล้ว / สินค้าทั้งหมดของ BU</div>
-            <div class="st-scroll" style="max-height:none"><table class="st-table"><thead>${reqHead}</thead><tbody>${reqBody}</tbody></table></div>
-            <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:8px">
-                <button type="button" class="btn-pill btn-pill-gray" data-st-req-auto title="ติ๊กให้อัตโนมัติ: ประเภทที่สินค้าเกินครึ่งหนึ่งของ BU มีอยู่แล้ว">ตั้งจากข้อมูลจริง (ประเภทที่สินค้า &gt; 50% มีแล้ว)</button>
-                <label class="st-inline"><input type="checkbox" data-st-bool="completeness.expiredCountsAsMissing" ${s.completeness.expiredCountsAsMissing ? 'checked' : ''}>นับเอกสารที่หมดอายุแล้วว่า "ยังขาด"</label>
-            </div>
-        </div>`;
-
     elStBody.innerHTML = `
         <div class="st-banner"><b>Mock:</b> ค่าที่บันทึกตอนนี้เก็บใน<b>เบราว์เซอร์นี้เท่านั้น</b> — ขั้นต่อไปจะย้ายไปเก็บเป็นไฟล์ settings.json บน Google Drive ให้ทุกคนใช้กติกาชุดเดียวกัน (ปุ่ม "ส่งออก settings.json" ด้านล่างได้ไฟล์หน้าตาเดียวกันนั้น)</div>
 
@@ -255,8 +217,6 @@ function renderSettingPage() {
             </div>
         </div>
 
-        ${reqCard}
-
         <div class="st-grid2">
             <div class="st-card">
                 <h2>วันหมดอายุ</h2>
@@ -265,6 +225,7 @@ function renderSettingPage() {
                 <div class="st-label" style="margin-top:10px">ประเภทที่ "ต้อง" มีวันหมดอายุในชื่อไฟล์</div>
                 <div style="display:flex;flex-wrap:wrap;gap:10px">${s.allowed.types.map(t =>
                     `<label class="st-inline"><input type="checkbox" data-st-req="${escAttr(t)}" ${ciIncludes(s.expiry.requiredFor, t) ? 'checked' : ''}>${docTypeBadge(t)}</label>`).join('')}</div>
+                <label class="st-inline" style="margin-top:10px"><input type="checkbox" data-st-bool="completeness.expiredCountsAsMissing" ${s.completeness.expiredCountsAsMissing ? 'checked' : ''}>นับเอกสารที่หมดอายุแล้วว่า "ยังขาด" (Health Check / Pop-up)</label>
             </div>
             <div class="st-card">
                 <h2>ลิงก์</h2>
@@ -398,13 +359,6 @@ elStBody.addEventListener('change', (e) => {
         if (t.value) stDraft.allowed.prefixMap[key] = t.value; else delete stDraft.allowed.prefixMap[key];
     }
     else if (ds.stReq) { toggleInList(stDraft.expiry.requiredFor, ds.stReq, t.checked); }
-    else if (ds.stReqdoc) {
-        const [bu, type] = ds.stReqdoc.split('|');
-        const map = stDraft.completeness.requiredDocs;
-        const key = Object.keys(map).find(k => k.toLowerCase() === bu.toLowerCase()) || bu;
-        map[key] = map[key] || [];
-        toggleInList(map[key], type, t.checked);
-    }
     else if (ds.stBool) { const [a, b] = ds.stBool.split('.'); stDraft[a][b] = t.checked; }
     else if (ds.stRuleOn) { stDraft.rules[ds.stRuleOn].on = t.checked; }
     else if (ds.stRuleSev) { stDraft.rules[ds.stRuleSev].sev = t.value; }
@@ -448,13 +402,6 @@ elStBody.addEventListener('click', (e) => {
     } else if (ds.stAcceptAll) {
         const found = detectValues(docState.docs, stDraft)[ds.stAcceptAll];
         found.forEach((_, v) => toggleInList(stDraft.allowed[ds.stAcceptAll], v, true));
-    } else if (ds.stReqAuto !== undefined) {
-        const cov = stCoverage();
-        const map = {};
-        Object.entries(cov).forEach(([bu, c]) => {
-            map[bu] = stDraft.allowed.types.filter(t => (c.t[t] || 0) / c.n > 0.5);
-        });
-        stDraft.completeness.requiredDocs = map;
     } else if (ds.stGoto) {
         hcState.rule = ds.stGoto;
         elHcCat.value = ''; elHcSev.value = ''; elHcBu.value = ''; elHcSearch.value = '';
