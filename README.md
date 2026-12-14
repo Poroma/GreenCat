@@ -174,7 +174,8 @@ Export จากหน้า Document    ──►  โหมด Link Master   �
 
 | ไฟล์ | เนื้อหา |
 |---|---|
-| `index.html` | เว็บหลักทั้งหมด (Main, Login, ฟอร์มขอข้อมูล, Document, Health Check, Setting) |
+| `index.html` | เว็บหลักทั้งหมด (Main, Login, ฟอร์มขอข้อมูล, Document, Health Check, Setting) — โครง HTML + JavaScript |
+| `css/site.css` | หน้าตา (CSS) ของ `index.html` ทั้งหมด |
 | `Convert/index.html` | หน้าแปลงไฟล์ + บันทึกขึ้น Drive |
 | `users.js` | รายชื่อผู้ใช้ Internal (`GATE_USERS`) เก็บรหัสผ่านเป็น Hash (`passwordHash`) |
 | `linkmaster.js` | กติการวม Master × Link Master, ตรวจไฟล์อัปโหลด, สร้างไฟล์ Export (ใช้ร่วมกันทั้ง `index.html` และ `Convert/index.html`) |
@@ -250,7 +251,8 @@ python -m http.server 8000
 - `index.html` ใช้ Line ending แบบ **CRLF** ให้คงไว้แบบเดิม
 - หัวตารางกับเนื้อตารางเป็นคนละ `<table>` กัน และคุมความกว้างด้วย `<colgroup>` อย่าเพิ่ม padding/เนื้อหาที่ดันความกว้างคอลัมน์
 - คอลัมน์ข้อมูลสินค้าทางซ้ายใช้ `position: sticky` + ค่า `left` ที่คำนวณจาก JS **ห้ามตั้ง `position` อื่นทับ** ไม่งั้นคอลัมน์จะเลื่อนผิดตำแหน่ง
-- เงื่อนไขโหมดกระชับมี 2 ที่ต้องแก้ให้ตรงกัน: `@media (max-width: 1500px), (max-height: 820px)` ใน CSS และ `COMPACT_MQ` ใน JS
+- เงื่อนไขโหมดกระชับมี 2 ที่ต้องแก้ให้ตรงกัน: `@media (max-width: 1500px), (max-height: 820px)` ใน `css/site.css` และ `COMPACT_MQ` ใน `index.html`
+- แก้ `css/site.css` แล้วให้เปลี่ยนเลข `?v=` ที่ `<link rel="stylesheet" href="css/site.css?v=...">` ใน `index.html` ด้วย (เช่นวันที่แก้) ไม่งั้นเบราว์เซอร์ผู้ใช้อาจใช้ CSS เก่าที่จำไว้
 
 ---
 
