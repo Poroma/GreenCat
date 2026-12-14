@@ -189,6 +189,7 @@ Export จากหน้า Document    ──►  โหมด Link Master   �
 | `Convert/index.html` | หน้าแปลงไฟล์ + บันทึกขึ้น Drive |
 | `users.js` | รายชื่อผู้ใช้ Internal (`GATE_USERS`) เก็บรหัสผ่านเป็น Hash (`passwordHash`) |
 | `linkmaster.js` | กติการวม Master × Link Master, ตรวจไฟล์อัปโหลด, สร้างไฟล์ Export (ใช้ร่วมกันทั้ง `index.html` และ `Convert/index.html`) |
+| `FLOW.md` | Flow การทำงานของเว็บ (ภาษาคน): ข้อมูลมาจากไหน, ระบบทำอะไรอัตโนมัติ, ขั้นตอนอัปเดต Master / Link Master |
 | `GreenChoice_New.png` | โลโก้ / ไอคอนแท็บ (พื้นหลังโปร่งใส) |
 
 ไฟล์ข้อมูล Excel และโฟลเดอร์ Backup ในเครื่อง **ไม่ต้อง** Commit ขึ้น Repo
