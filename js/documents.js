@@ -72,7 +72,7 @@ function makeDoc(f) {
 // อ่านไฟล์ Linked Master (หรือ Product Mapping.xlsx ซึ่ง Format เดียวกัน) — หาคอลัมน์จากหัวคอลัมน์ ไม่ยึดตำแหน่ง
 function parseLinkedMasterBuffer(buffer) {
     const wb = XLSX.read(buffer, { type: 'array' });
-    if (wb.Sheets['Link Master']) return parseLinkMasterV2(wb.Sheets['Link Master']);
+    if (wb.Sheets['Link Master']) return parseLinkMasterV2(wb.Sheets['Link Master'], LinkMaster.readMapping(XLSX, wb));
     const sheet = wb.Sheets['Link เอกสาร'] || wb.Sheets[wb.SheetNames[0]];
     if (!sheet || !sheet['!ref']) throw new Error('ไฟล์ว่าง ไม่พบข้อมูล');
     const range = XLSX.utils.decode_range(sheet['!ref']);
@@ -126,18 +126,44 @@ function parseLinkedMasterBuffer(buffer) {
 //   - BU / ชื่อสินค้า ยึดตาม Master · คู่ สินค้า × ประเภท ที่ Master ติ๊กแต่ยังไม่มีแถว → นับเป็น "ยังไม่มี"
 //   - Master ไม่ได้ติ๊กแล้ว / ไม่มีสินค้าใน Master → Inactive อัตโนมัติ (ไม่แสดง แต่ Link ยังอยู่ในไฟล์)
 //   - เอกสารที่แสดง = แถว Active ที่มีชื่อไฟล์หรือ URL
-function parseLinkMasterV2(sheet) {
-    return docsFromLinkMaster(LinkMaster.readSheet(XLSX, sheet));
+function parseLinkMasterV2(sheet, fileMap) {
+    return docsFromLinkMaster(LinkMaster.readSheet(XLSX, sheet), fileMap);
 }
 
-function lmRequired() {
+// การผูก ข้อความ Document → ประเภทเอกสาร ที่ใช้จริง = ค่าเริ่มต้นในโค้ด → Sheet "Doc Type Mapping" ในไฟล์ → ที่แก้ในหน้า Setting (ยังไม่อัปโหลด)
+function lmMapping(fileMap, labelMap) {
+    return LinkMaster.makeMapping(fileMap, labelMap === undefined ? (appSettings.labelMap || {}) : labelMap);
+}
+// ที่แก้ในหน้า Setting และไฟล์บน Drive ผูกตรงกันแล้ว (อัปโหลดผ่านหน้า Convert แล้ว) → ไม่ต้องจำไว้อีก
+function lmPruneLabelMap(fileMap) {
+    const lm = appSettings.labelMap || {};
+    const base = LinkMaster.makeMapping(fileMap).entries;
+    const done = Object.keys(lm).filter(lc => {
+        const b = base.get(lc), e = lm[lc];
+        return b && (b.type || '') === (e.type || '') && (!e.type || !e.full || (b.full || '') === e.full);
+    });
+    if (!done.length) return;
+    done.forEach(lc => { delete appSettings.labelMap[lc]; if (!stDirty && stDraft && stDraft.labelMap) delete stDraft.labelMap[lc]; });
+    try { localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(appSettings)); } catch (e) { /* storage ปิดอยู่ */ }
+}
+
+function lmRequired(fileMap) {
     if (!masterRawRows || !masterRawRows.length) return null;
-    if (!lmRequiredCache || lmRequiredCache.src !== masterRawRows) lmRequiredCache = { src: masterRawRows, req: LinkMaster.buildRequired(masterRawRows) };
+    const mapping = lmMapping(fileMap === undefined ? docState.lmFileMap : fileMap);
+    const sig = LinkMaster.mappingSig(mapping);
+    if (!lmRequiredCache || lmRequiredCache.src !== masterRawRows || lmRequiredCache.sig !== sig)
+        lmRequiredCache = { src: masterRawRows, sig, req: LinkMaster.buildRequired(masterRawRows, mapping) };
     return lmRequiredCache.req;
 }
+// ประเภทที่ผูกไว้กับข้อความใน Master (เช่น Reg ที่เพิ่มเอง) ถือเป็นประเภทที่รู้จัก — ไม่แจ้ง "ประเภทไม่อยู่ในรายการ"
+function lmKnownType(t) {
+    const req = docState.lm && docState.lm.required;
+    return !!(req && req.mapping && [...req.mapping.types].some(x => x.toLowerCase() === String(t).toLowerCase()));
+}
 // แถวดิบของ Link Master → รวมกับ Master (ถ้าโหลดแล้ว) → เอกสาร · Master ยังไม่โหลด = ใช้สถานะในไฟล์ไปก่อน แล้วรวมใหม่ใน refreshDocScope()
-function docsFromLinkMaster(lmRows) {
-    const required = lmRequired();
+function docsFromLinkMaster(lmRows, fileMap) {
+    if (fileMap) lmPruneLabelMap(fileMap);
+    const required = lmRequired(fileMap || null);
     const lm = required ? LinkMaster.merge(required, lmRows) : lmAsIs(lmRows);
     lm.merged = !!required;
     lm.required = required;
@@ -156,6 +182,7 @@ function docsFromLinkMaster(lmRows) {
     docs.meta = { format: 'v2', merged: lm.merged, rows: s.rows, active: s.active, inactive: s.inactive, missing: s.missing };
     docs.lm = lm;
     docs.lmRows = lmRows;
+    docs.lmFileMap = fileMap || null;
     return docs;
 }
 function lmAsIs(lmRows) {
@@ -259,9 +286,39 @@ async function checkLinkedUpdate(key, cachedTime) {
         buildDocFilterOptions();
         onDocsChanged();
         if (!elDocPage.classList.contains('page-hidden')) renderDocumentPage();
+        showToast(`อัปเดตเอกสารจาก Link Master ล่าสุดแล้ว (ข้อมูล ณ ${fmtDataTime(modifiedTime)})`);
     } catch (err) {
         console.error('ตรวจหาข้อมูลใหม่ของ Link Master ไม่สำเร็จ:', err);
     }
+}
+
+// สลับกลับมาที่แท็บนี้ → ถาม Drive ว่า Link Master เปลี่ยนไหม (ไม่เกิน 1 ครั้งต่อ 30 วินาที)
+//   เปลี่ยน → โหลดใหม่ หน้า Document / Health Check อัปเดตเอง + แจ้งมุมล่าง · ไม่เปลี่ยน → ไม่ดาวน์โหลด
+//   เช็คเฉพาะเมื่อเคยโหลด Link Master ในแท็บนี้แล้ว (ยังไม่เคยเข้าหน้า Document ฯลฯ = ยังไม่ต้องโหลด)
+const LINKED_TAB_CHECK_MS = 30000;
+let linkedTabCheckAt = 0;
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !LINKED_DRIVE_FILE_ID) return;
+    if (!docState.loaded || docState.loading || docState.source.kind !== 'live') return;
+    if (Date.now() - linkedTabCheckAt < LINKED_TAB_CHECK_MS) return;
+    linkedTabCheckAt = Date.now();
+    checkLinkedUpdate(`linked:${LINKED_DRIVE_FILE_ID}`, docState.linkTime);
+});
+
+// ข้อความแจ้งสั้นๆ มุมล่างขวา หายเองใน 4 วินาที
+function showToast(text) {
+    let el = document.getElementById('gc-toast');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'gc-toast';
+        el.className = 'gc-toast';
+        el.setAttribute('role', 'status');
+        document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(showToast.timer);
+    showToast.timer = setTimeout(() => el.classList.remove('show'), 4000);
 }
 
 async function ensureDocumentData(force) {
@@ -568,7 +625,7 @@ async function freshLinkMasterForExport() {
     }
     let lm = docState.lm;
     if (lm && masterRows !== masterRawRows) { // Master ใหม่ยังไม่ได้ใช้กับหน้าจอ — รวมใหม่เฉพาะไฟล์ Export
-        const required = LinkMaster.buildRequired(masterRows);
+        const required = LinkMaster.buildRequired(masterRows, lmMapping(docState.lmFileMap));
         lm = LinkMaster.merge(required, docState.lmRows);
         lm.required = required;
     }

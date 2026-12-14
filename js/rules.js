@@ -82,6 +82,11 @@ const DEFAULT_SETTINGS = {
         },
         expiredCountsAsMissing: true // มีเอกสารแต่หมดอายุทั้งหมด = นับว่ายังขาด
     },
+    // การผูก ข้อความ Document ใน Master → ประเภทเอกสาร ที่แก้ในหน้า Setting แต่ยังไม่อยู่ในไฟล์ Link Master บน Drive
+    // { ข้อความตัวพิมพ์เล็ก: { label, type, full } } · type '' = ข้ามไว้ก่อน · ลบออกเองเมื่อไฟล์บน Drive ผูกตรงกันแล้ว
+    labelMap: {},
+    // ชื่อเต็มของประเภทที่เพิ่มเอง (เช่น RC → Recycled Content) — จำไว้แม้ตอนนี้ไม่มีข้อความไหนผูกกับประเภทนั้น
+    typeNames: {},
     rules: Object.fromEntries(Object.entries(HC_RULES).map(([id, r]) => [id, { on: true, sev: r.sev }]))
 };
 
@@ -100,6 +105,8 @@ function normalizeSettings(saved) {
         links: pick(saved.links, d.links),
         freshness: pick(saved.freshness, d.freshness),
         completeness: pick(saved.completeness, d.completeness),
+        labelMap: pick(saved.labelMap, d.labelMap),
+        typeNames: pick(saved.typeNames, d.typeNames),
         rules: d.rules
     };
     Object.keys(d.rules).forEach(id => {

@@ -142,13 +142,16 @@ function renderSettingPage() {
         const mapped = prefixToType(s, p);
         return { p, count, mapped, isNew: !mapped, missing: count === 0 };
     }).sort((a, b) => b.isNew - a.isNew || b.count - a.count || a.p.localeCompare(b.p));
-    const typeOptions = sel => `<option value="">— ไม่อนุญาต —</option>` + s.allowed.types.map(t => `<option value="${escAttr(t)}" ${t === sel ? 'selected' : ''}>${escAttr(t)}</option>`).join('');
+    const typeOptions = sel => `<option value="">— ไม่อนุญาต —</option>` + s.allowed.types.map(t => `<option value="${escAttr(t)}" ${t === sel ? 'selected' : ''}>${escAttr(t)}</option>`).join('')
+        + `<option value="${ST_NEW_TYPE}">+ เพิ่มประเภทใหม่…</option>`;
     const prefixTable = `<div class="st-scroll"><table class="st-table"><thead><tr><th>คำนำหน้า</th><th style="text-align:right">พบ</th><th>= ประเภท</th></tr></thead><tbody>${prefixRows.map(r =>
         `<tr class="${r.isNew ? 'st-new' : ''} ${r.missing ? 'st-missing' : ''}">
             <td><b>${escAttr(r.p)}</b>${r.isNew ? '<span class="st-tag new">พบใหม่</span>' : ''}${r.missing ? '<span class="st-tag missing">ไม่พบ</span>' : ''}</td>
             <td class="num">${r.count}</td>
             <td><select class="doc-select" style="padding:2px 6px" data-st-prefix="${escAttr(r.p)}">${typeOptions(r.mapped)}</select></td>
         </tr>`).join('')}</tbody></table></div>`;
+
+    const labelCard = stLabelMapCard(s);
 
     const srcNote = !docState.loaded ? 'กำลังโหลดข้อมูล...' : `${docState.source.label} · ${docState.docs.length.toLocaleString()} เอกสาร`;
 
@@ -212,10 +215,12 @@ function renderSettingPage() {
             <div class="st-grid2">
                 <div><span class="st-label">ประเภทเอกสาร (คอลัมน์ ประเภทเอกสาร)</span>${stAllowTable('types', typeRows, { showFull: true })}</div>
                 <div><span class="st-label">คำนำหน้าชื่อไฟล์ → หมายถึงประเภทอะไร</span>${prefixTable}
-                    <div class="hc-note">เช่นไฟล์ GreenChoice_... ให้นับเป็นประเภท GrCh · ถ้าเลือก "ไม่อนุญาต" ชื่อไฟล์ที่ขึ้นต้นแบบนี้จะไม่ผ่านรูปแบบ</div></div>
+                    <div class="hc-note">เช่นไฟล์ GreenChoice_... ให้นับเป็นประเภท GrCh · ถ้าเลือก "ไม่อนุญาต" ชื่อไฟล์ที่ขึ้นต้นแบบนี้จะไม่ผ่านรูปแบบ · ไม่มีประเภทที่ต้องการ เลือก "+ เพิ่มประเภทใหม่…" แล้วพิมพ์รหัส (จะเพิ่มในรายการประเภทเอกสารด้วย)</div></div>
                 <div><span class="st-label">BU</span>${stAllowTable('bus', buRows, {})}</div>
             </div>
         </div>
+
+        ${labelCard}
 
         <div class="st-grid2">
             <div class="st-card">
@@ -309,6 +314,7 @@ function saveSettings() {
     stDraft = cloneSettings(appSettings);
     stDirty = false;
     stNotice = '✓ บันทึกแล้ว (ในเบราว์เซอร์นี้) — หน้า Document และ Health Check ใช้ค่าใหม่แล้ว';
+    if (docState.lmRows) refreshDocScope(); // การผูกข้อความ → ประเภทเอกสาร อาจเปลี่ยน → รวม Master × Link Master ใหม่
     refreshDocStatuses();
     if (hcState.computed) computeHealth();
     renderSettingPage();
@@ -356,7 +362,15 @@ elStBody.addEventListener('change', (e) => {
     }
     else if (ds.stPrefix !== undefined) {
         const key = Object.keys(stDraft.allowed.prefixMap).find(p => p.toLowerCase() === ds.stPrefix.toLowerCase()) || ds.stPrefix;
-        if (t.value) stDraft.allowed.prefixMap[key] = t.value; else delete stDraft.allowed.prefixMap[key];
+        let type = t.value;
+        if (type === ST_NEW_TYPE) {
+            type = stAskNewType(ds.stPrefix);
+            if (!type) { const y = elSettingPage.scrollTop; renderSettingPage(); elSettingPage.scrollTop = y; return; } // ยกเลิก → คืนค่าเดิมใน Drop Down
+        }
+        if (type) stDraft.allowed.prefixMap[key] = type; else delete stDraft.allowed.prefixMap[key];
+    }
+    else if (ds.stLabel !== undefined) {
+        if (!stSetLabelType(ds.stLabel, t.value)) { const y = elSettingPage.scrollTop; renderSettingPage(); elSettingPage.scrollTop = y; return; }
     }
     else if (ds.stReq) { toggleInList(stDraft.expiry.requiredFor, ds.stReq, t.checked); }
     else if (ds.stBool) { const [a, b] = ds.stBool.split('.'); stDraft[a][b] = t.checked; }
@@ -368,6 +382,85 @@ elStBody.addEventListener('change', (e) => {
     renderSettingPage();
     elSettingPage.scrollTop = y;
 });
+
+// ---------- การ์ด "ข้อความ Document ใน Master → ประเภทเอกสาร" ----------
+// ค่าที่เลือก = stDraft.labelMap (เฉพาะที่ต่างจากไฟล์บน Drive) → บันทึกแล้วใช้ในเบราว์เซอร์นี้ทันที + อยู่ใน Sheet "Doc Type Mapping" ตอน Export
+// → อัปโหลดที่หน้า Convert แล้วทุกคนใช้ตาม (และระบบลบออกจาก labelMap เองเมื่อไฟล์บน Drive ตรงกันแล้ว)
+function stLabelMapCard(s) {
+    const head = `<h2>ข้อความ Document ใน Master → ประเภทเอกสาร</h2>
+        <div class="desc">Master ติ๊กข้อความอะไร ระบบนับเป็นเอกสารประเภทไหน · <span class="st-tag new">ยังไม่ผูก</span> = ระบบข้ามไว้ก่อน ไม่นับว่าขาด
+            · เลือกประเภทแล้วกด "บันทึก" → <b>เห็นผลในเบราว์เซอร์นี้ทันที</b> · <span class="st-tag pending">ยังไม่อัปโหลด</span> = คนอื่นยังไม่เห็น:
+            <b>Export Link Master (หน้า Document) → อัปโหลดที่หน้า Convert</b> การผูกจะไปกับไฟล์ (Sheet "Doc Type Mapping") แล้วทุกคนใช้ตาม
+            <br>แก้ใน Excel ได้เหมือนกัน: Sheet "Doc Type Mapping" คอลัมน์ ประเภทเอกสาร (ใส่ "-" = ข้ามไว้ก่อน) แล้วอัปโหลดที่หน้า Convert</div>`;
+    if (!masterRawRows || !masterRawRows.length || !docState.lm) {
+        return `<div class="st-card">${head}<div class="hc-note">${!docState.loaded ? 'กำลังโหลดข้อมูล...' : 'ต้องมีข้อมูล Master และไฟล์ Link Master รูปแบบใหม่ก่อน'}</div></div>`;
+    }
+    const fileMap = docState.lmFileMap;
+    const base = LinkMaster.makeMapping(fileMap);
+    const draft = lmMapping(fileMap, s.labelMap || {});
+    const labels = [...LinkMaster.buildRequired(masterRawRows, draft).labels.values()];
+    const rows = labels.map(l => {
+        const lc = l.label.toLowerCase();
+        const e = draft.entries.get(lc);
+        return { lc, label: l.label, pairs: l.pairs, products: l.products.size, type: (e && e.type) || '', pending: !!(s.labelMap && s.labelMap[lc]) };
+    }).sort((a, b) => (!!a.type - !!b.type) || b.pending - a.pending || b.pairs - a.pairs || a.label.localeCompare(b.label));
+    const types = [...new Set([...Object.keys(draft.full), ...s.allowed.types])].sort((a, b) => a.localeCompare(b));
+    const opts = sel => `<option value="">— ข้ามไว้ก่อน (ไม่นับ) —</option>`
+        + types.map(t => `<option value="${escAttr(t)}" ${t === sel ? 'selected' : ''}>${escAttr(t)}${stTypeName(t, draft) ? ` — ${escAttr(stTypeName(t, draft))}` : ''}</option>`).join('')
+        + `<option value="${ST_NEW_TYPE}">+ เพิ่มประเภทใหม่…</option>`;
+    const unmapped = rows.filter(r => !r.type).length, pending = Object.keys(s.labelMap || {}).length;
+    const summary = `ข้อความทั้งหมด ${rows.length} · ยังไม่ผูก ${unmapped}${pending ? ` · <b style="color:#b45309">ยังไม่อัปโหลด ${pending}</b>` : ''}
+        · ที่มาของการผูก: ${fileMap ? 'Sheet "Doc Type Mapping" ในไฟล์ Link Master บน Drive' : 'ค่าเริ่มต้นในระบบ (ไฟล์บน Drive ยังไม่มี Sheet "Doc Type Mapping")'}`;
+    const table = `<div class="st-scroll" style="max-height:360px"><table class="st-table"><thead><tr><th>ข้อความใน Master</th><th style="text-align:right">คู่ สินค้า×Credit</th><th style="text-align:right">สินค้า</th><th>= ประเภทเอกสาร</th></tr></thead><tbody>${rows.map(r =>
+        `<tr class="${r.type ? '' : 'st-new'}">
+            <td><b>${escAttr(r.label)}</b>${r.type ? '' : '<span class="st-tag new">ยังไม่ผูก</span>'}${r.pending ? `<span class="st-tag pending" title="เดิมในไฟล์: ${escAttr((base.entries.get(r.lc) || {}).type || 'ข้ามไว้ก่อน')}">ยังไม่อัปโหลด</span>` : ''}</td>
+            <td class="num">${r.pairs}</td><td class="num">${r.products}</td>
+            <td><select class="doc-select" style="padding:2px 6px;max-width:320px" data-st-label="${escAttr(r.lc)}" data-st-label-text="${escAttr(r.label)}">${opts(r.type)}</select></td>
+        </tr>`).join('')}</tbody></table></div>`;
+    return `<div class="st-card">${head}<div class="hc-note" style="margin:6px 0">${summary}</div>${table}</div>`;
+}
+
+// เลือกประเภทให้ข้อความ → stDraft.labelMap (เก็บเฉพาะที่ต่างจากไฟล์บน Drive) · คืน false = ยกเลิก
+function stSetLabelType(lc, value) {
+    const sel = elStBody.querySelector(`select[data-st-label="${CSS.escape(lc)}"]`);
+    const label = (sel && sel.dataset.stLabelText) || lc;
+    let type = value, full = '';
+    if (type === ST_NEW_TYPE) {
+        type = stAskNewType(label, true);
+        if (!type) return false;
+        if (!stTypeName(type, lmMapping(docState.lmFileMap, stDraft.labelMap || {}))) {
+            const f = prompt(`ชื่อเต็มของประเภท "${type}" (แสดงในหน้าเว็บและไฟล์ Excel)`, label.replace(/\s*\(.*\)\s*$/, '') || label);
+            full = f === null ? type : (f.trim() || type);
+            if (full !== type) { stDraft.typeNames = stDraft.typeNames || {}; stDraft.typeNames[type] = full; }
+        }
+    }
+    const base = LinkMaster.makeMapping(docState.lmFileMap).entries.get(lc);
+    stDraft.labelMap = stDraft.labelMap || {};
+    if (base && (base.type || '') === type && !full) delete stDraft.labelMap[lc]; // กลับเป็นค่าเดียวกับไฟล์ → ไม่ต้องจำ
+    else stDraft.labelMap[lc] = { label, type, full: full || (type ? stTypeName(type, lmMapping(docState.lmFileMap, stDraft.labelMap)) || type : '') };
+    return true;
+}
+// ชื่อเต็มของประเภท: จากการผูกที่ใช้อยู่ → ที่จำไว้ตอนเพิ่มประเภทเอง ('' = ไม่มีชื่อเต็ม)
+function stTypeName(t, mapping) {
+    const f = mapping.full[t];
+    return (f && f !== t ? f : '') || ((stDraft.typeNames || {})[t] || '');
+}
+
+// "+ เพิ่มประเภทใหม่…" ใน Drop Down คำนำหน้า → ถามรหัส แล้วเพิ่มเข้ารายการประเภทเอกสารที่อนุญาต
+const ST_NEW_TYPE = '__new_type__';
+function stAskNewType(prefix, isLabel) {
+    let msg = `รหัสประเภทเอกสารใหม่สำหรับ${isLabel ? 'ข้อความ' : 'คำนำหน้า'} "${prefix}"\n(ตัวอักษรอังกฤษ/ตัวเลข ไม่เกิน 15 ตัว เช่น Reg, Reg160, RC)`;
+    for (;;) {
+        const raw = prompt(msg, /^[A-Za-z0-9]{1,15}$/.test(prefix) ? prefix : '');
+        if (raw === null) return null;
+        const code = raw.trim();
+        if (!/^[A-Za-z0-9]{1,15}$/.test(code)) { msg = `"${code}" ใช้ไม่ได้ — ใช้ตัวอักษรอังกฤษ/ตัวเลข ไม่เกิน 15 ตัว ไม่มีช่องว่าง`; continue; }
+        const existing = stDraft.allowed.types.find(x => x.toLowerCase() === code.toLowerCase());
+        if (existing) return existing; // มีอยู่แล้ว → ใช้ตัวเดิม (ตัวพิมพ์ตามรายการ)
+        stDraft.allowed.types.push(code);
+        return code;
+    }
+}
 
 // สร้าง Hash รหัสผ่าน (การ์ด "ผู้ใช้งานและสิทธิ์") — ไม่เกี่ยวกับค่า Setting ไม่ทำให้สถานะ "ยังไม่บันทึก"
 async function stMakeHash() {

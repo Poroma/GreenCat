@@ -66,12 +66,14 @@ function pdocDocRow(d) {
 function pdocRequiredLine(p) {
     if (lmMode()) {
         const e = lmProducts(false).find(x => x.p.pkey === p.pkey);
-        if (!e) return '';
+        const skipped = pdocSkippedLabels(p.group);
+        const skipLine = skipped.length ? `<div class="pdoc-skip">Master ติ๊กไว้ด้วย แต่ยังไม่ได้กำหนดประเภทเอกสาร (ยังไม่นับ): ${skipped.map(escAttr).join(', ')}</div>` : '';
+        if (!e) return skipLine;
         const pc = completenessOf(e.p, e.required, appSettings.completeness || {});
         const chips = pc.required.map(t => pc.expired.includes(t) ? `<span class="hc-need exp">${docTypeBadge(t)} หมดอายุ</span>`
             : pc.missing.includes(t) ? `<span class="hc-need miss">${docTypeBadge(t)} ขาด</span>`
             : `<span class="hc-need ok">${docTypeBadge(t)} ✓</span>`).join('');
-        return `<div class="pdoc-need"><span>เอกสารที่ Master ติ๊กไว้:</span>${chips}</div>`;
+        return `<div class="pdoc-need"><span>เอกสารที่ Master ติ๊กไว้:</span>${chips}</div>${skipLine}`;
     }
     const pc = productCompleteness(p.docs, appSettings)[0];
     if (!pc) return '';
@@ -79,6 +81,15 @@ function pdocRequiredLine(p) {
         : pc.missing.includes(t) ? `<span class="hc-need miss">${docTypeBadge(t)} ขาด</span>`
         : `<span class="hc-need ok">${docTypeBadge(t)} ✓</span>`).join('');
     return `<div class="pdoc-need"><span>เอกสารบังคับของ BU ${escAttr(p.bu)}:</span>${chips}</div>`;
+}
+
+// ข้อความ Document ที่ Master ติ๊กให้สินค้านี้ แต่ยังไม่มีประเภทเอกสาร (LABEL_TO_TYPE ใน linkmaster.js) → ระบบข้ามไว้ก่อน
+function pdocSkippedLabels(productName) {
+    if (!masterRawRows) return [];
+    const k = LinkMaster.norm(productName);
+    return [...lmRequired().labels.values()]
+        .filter(l => !l.type && [...l.products].some(x => LinkMaster.norm(x) === k))
+        .map(l => l.label);
 }
 
 const pdocCleanName = s => String(s || '').replace(/\s+/g, ' ').trim();

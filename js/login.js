@@ -45,6 +45,7 @@ function setAllDocs(all) {
     docState.lmMeta = all.meta || null; // สรุปแถวของ Link Master รูปแบบใหม่ (Active / Inactive / ยังไม่มีไฟล์)
     docState.lm = all.lm || null;       // ผลรวม Master × Link Master (แถวที่ใช้จริง) — null = ไฟล์รูปแบบเดิม
     docState.lmRows = all.lmRows || null;
+    docState.lmFileMap = all.lmFileMap || null; // Sheet "Doc Type Mapping" ในไฟล์ (null = ไม่มี → ใช้ค่าเริ่มต้นในโค้ด)
     docState.allDocs = all;
     docState.docs = scopeDocs(all);
 }
@@ -59,7 +60,7 @@ function scopeDocs(all) {
 // ตาราง Main โหลด/เปลี่ยน → กรองเอกสารใหม่ตามสินค้าที่ผู้ใช้เห็น
 function refreshDocScope() {
     if (!docState.loaded || !docState.allDocs) return;
-    if (docState.lmRows) setAllDocs(docsFromLinkMaster(docState.lmRows)); // Master เปลี่ยน → รวมกับ Link Master ใหม่
+    if (docState.lmRows) setAllDocs(docsFromLinkMaster(docState.lmRows, docState.lmFileMap)); // Master / การผูกเปลี่ยน → รวมกับ Link Master ใหม่
     else if (!gateDocScope) return;
     else docState.docs = scopeDocs(docState.allDocs);
     docState.focus = null;

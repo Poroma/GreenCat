@@ -7,7 +7,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <!-- กติการวม Master × Link Master (ไฟล์เดียวกับหน้าเว็บหลัก) -->
-<script src="../linkmaster.js"></script>
+<script src="../linkmaster.js?v=20261214m"></script>
 <style>
   :root{
     --bg: #F6F6F3;
@@ -464,14 +464,19 @@ async function convertLinkMaster(sheet) {
   const [mBuf, lBuf, masterTime, linkTime] = await Promise.all([
     driveGet(MASTER_DRIVE_FILE_ID), driveGet(LINKED_DRIVE_FILE_ID), driveTime(MASTER_DRIVE_FILE_ID), driveTime(LINKED_DRIVE_FILE_ID)
   ]);
-  const required = LM.buildRequired(LM.masterRows(XLSX, XLSX.read(mBuf, { type: "array" })));
   const lwb = XLSX.read(lBuf, { type: "array" });
   if (!lwb.Sheets[LM.SHEET]) throw new Error(`Link Master บน Drive ไม่มี Sheet "${LM.SHEET}" — ตรวจไฟล์บน Drive ก่อน`);
+  // การผูก ข้อความ Document → ประเภทเอกสาร: ของเดิมบน Drive แล้วทับด้วย Sheet "Doc Type Mapping" ในไฟล์ที่อัปโหลด (ถ้ามี)
+  const driveMap = LM.readMapping(XLSX, lwb), uploadMap = LM.readMapping(XLSX, workbook);
+  const mappingBefore = LM.makeMapping(driveMap), mapping = LM.makeMapping(driveMap, uploadMap);
+  const mapChanges = LM.diffMapping(mappingBefore, mapping);
+  const mRows = LM.masterRows(XLSX, XLSX.read(mBuf, { type: "array" }));
+  const required = LM.buildRequired(mRows, mapping);
   const drive = LM.readSheet(XLSX, lwb.Sheets[LM.SHEET]);
   const check = LM.validate(upload, drive, required);
   const patched = LM.patch(drive, upload);
   const merged = LM.merge(required, patched.rows);
-  const before = LM.merge(required, drive).stats;
+  const before = LM.merge(LM.buildRequired(mRows, mappingBefore), drive).stats;
   const s = merged.stats;
   const changed = merged.rows.filter(r => patched.keys.has(LM.keyOf(r.product, r.type)));
   const toRow = r => LM.HEADERS.map(h => ({
@@ -487,6 +492,10 @@ async function convertLinkMaster(sheet) {
     `หลังรวมกับ Master: ${s.rows} แถว · Active ${s.active} (มีไฟล์ ${s.withFile} · ยังไม่มี ${s.missing}) · Inactive ${s.inactive}`,
     `เดิมบน Drive: Active มีไฟล์ ${before.withFile} · ยังไม่มี ${before.missing}`,
     "",
+    mapChanges.length ? `🔗 การผูก ข้อความ Document → ประเภทเอกสาร ที่เปลี่ยน ${mapChanges.length} รายการ (Sheet "${LM.MAP_SHEET}"):`
+      : (uploadMap ? `🔗 การผูก ข้อความ Document → ประเภทเอกสาร: ไม่เปลี่ยน` : `🔗 ไฟล์ที่อัปโหลดไม่มี Sheet "${LM.MAP_SHEET}" → ใช้การผูกเดิมบน Drive`),
+    ...mapChanges.map(c => `   ${c.label}: ${c.from || "ข้ามไว้ก่อน"} → ${c.to || "ข้ามไว้ก่อน"}`),
+    "",
     check.errors.length ? `❌ Errors ${check.errors.length} รายการ (ต้องแก้ก่อนบันทึก):` : "✅ ไม่มี Error",
     ...check.errors.map(e => `   ${e}`),
     "",
@@ -501,9 +510,10 @@ async function convertLinkMaster(sheet) {
     warning: check.errors.length ? `พบ Error ${check.errors.length} รายการ — บันทึกลง Drive ไม่ได้จนกว่าจะแก้ไฟล์ (ดูรายละเอียดด้านล่าง)`
       : check.warnings.length ? `พบ Warning ${check.warnings.length} รายการ — ตรวจรายละเอียดด้านล่างก่อนบันทึก` : null,
     errors: check.errors,
-    confirmText: check.warnings.length || check.removed.length
+    confirmText: (check.warnings.length || check.removed.length
       ? `ยืนยันบันทึก Link Master ลง Google Drive?\n\n• แก้ ${check.keys} คู่ สินค้า × ประเภท\n• ลิงก์ใหม่ ${check.added.length} · ลิงก์ที่จะถูกลบ ${check.removed.length}\n• Warnings ${check.warnings.length} รายการ (ดูในหน้านี้)`
-      : `ยืนยันบันทึก Link Master ลง Google Drive?\n\n• แก้ ${check.keys} คู่ สินค้า × ประเภท · ลิงก์ใหม่ ${check.added.length}`,
+      : `ยืนยันบันทึก Link Master ลง Google Drive?\n\n• แก้ ${check.keys} คู่ สินค้า × ประเภท · ลิงก์ใหม่ ${check.added.length}`)
+      + (mapChanges.length ? `\n• การผูกประเภทเอกสารเปลี่ยน ${mapChanges.length} รายการ (ทุกคนจะใช้ตาม) — เอกสารที่ต้องมี: ยังไม่มี ${before.missing} → ${s.missing}` : ""),
     driveModifiedTime: linkTime,
     buildWorkbook: () => LM.buildWorkbook(XLSX, merged.rows, { admin: true, required, meta: { masterTime, linkTime: Date.now() } })
   };
