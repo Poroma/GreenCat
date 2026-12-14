@@ -7,7 +7,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <!-- กติการวม Master × Link Master (ไฟล์เดียวกับหน้าเว็บหลัก) -->
-<script src="../linkmaster.js?v=20261214m"></script>
+<script src="../linkmaster.js?v=20261214t"></script>
 <style>
   :root{
     --bg: #F6F6F3;
@@ -470,6 +470,7 @@ async function convertLinkMaster(sheet) {
   const driveMap = LM.readMapping(XLSX, lwb), uploadMap = LM.readMapping(XLSX, workbook);
   const mappingBefore = LM.makeMapping(driveMap), mapping = LM.makeMapping(driveMap, uploadMap);
   const mapChanges = LM.diffMapping(mappingBefore, mapping);
+  const typeChanges = LM.diffTypes(mappingBefore, mapping); // ชื่อเต็ม / สี Tag (Sheet "Doc Types")
   const mRows = LM.masterRows(XLSX, XLSX.read(mBuf, { type: "array" }));
   const required = LM.buildRequired(mRows, mapping);
   const drive = LM.readSheet(XLSX, lwb.Sheets[LM.SHEET]);
@@ -495,6 +496,8 @@ async function convertLinkMaster(sheet) {
     mapChanges.length ? `🔗 การผูก ข้อความ Document → ประเภทเอกสาร ที่เปลี่ยน ${mapChanges.length} รายการ (Sheet "${LM.MAP_SHEET}"):`
       : (uploadMap ? `🔗 การผูก ข้อความ Document → ประเภทเอกสาร: ไม่เปลี่ยน` : `🔗 ไฟล์ที่อัปโหลดไม่มี Sheet "${LM.MAP_SHEET}" → ใช้การผูกเดิมบน Drive`),
     ...mapChanges.map(c => `   ${c.label}: ${c.from || "ข้ามไว้ก่อน"} → ${c.to || "ข้ามไว้ก่อน"}`),
+    ...(typeChanges.length ? [`🎨 ชื่อเต็ม / สี Tag ที่เปลี่ยน ${typeChanges.length} ประเภท (Sheet "${LM.TYPES_SHEET}"):`] : []),
+    ...typeChanges.map(c => `   ${c.code}: ${[c.fromFull !== c.toFull && c.toFull ? `ชื่อ "${c.fromFull || "-"}" → "${c.toFull}"` : "", c.fromColor !== c.toColor ? `สี ${c.fromColor} → ${c.toColor}` : ""].filter(Boolean).join(" · ")}`),
     "",
     check.errors.length ? `❌ Errors ${check.errors.length} รายการ (ต้องแก้ก่อนบันทึก):` : "✅ ไม่มี Error",
     ...check.errors.map(e => `   ${e}`),
@@ -513,7 +516,8 @@ async function convertLinkMaster(sheet) {
     confirmText: (check.warnings.length || check.removed.length
       ? `ยืนยันบันทึก Link Master ลง Google Drive?\n\n• แก้ ${check.keys} คู่ สินค้า × ประเภท\n• ลิงก์ใหม่ ${check.added.length} · ลิงก์ที่จะถูกลบ ${check.removed.length}\n• Warnings ${check.warnings.length} รายการ (ดูในหน้านี้)`
       : `ยืนยันบันทึก Link Master ลง Google Drive?\n\n• แก้ ${check.keys} คู่ สินค้า × ประเภท · ลิงก์ใหม่ ${check.added.length}`)
-      + (mapChanges.length ? `\n• การผูกประเภทเอกสารเปลี่ยน ${mapChanges.length} รายการ (ทุกคนจะใช้ตาม) — เอกสารที่ต้องมี: ยังไม่มี ${before.missing} → ${s.missing}` : ""),
+      + (mapChanges.length ? `\n• การผูกประเภทเอกสารเปลี่ยน ${mapChanges.length} รายการ (ทุกคนจะใช้ตาม) — เอกสารที่ต้องมี: ยังไม่มี ${before.missing} → ${s.missing}` : "")
+      + (typeChanges.length ? `\n• ชื่อเต็ม / สี Tag เปลี่ยน ${typeChanges.length} ประเภท` : ""),
     driveModifiedTime: linkTime,
     buildWorkbook: () => LM.buildWorkbook(XLSX, merged.rows, { admin: true, required, meta: { masterTime, linkTime: Date.now() } })
   };

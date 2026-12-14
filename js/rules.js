@@ -87,6 +87,8 @@ const DEFAULT_SETTINGS = {
     labelMap: {},
     // ชื่อเต็มของประเภทที่เพิ่มเอง (เช่น RC → Recycled Content) — จำไว้แม้ตอนนี้ไม่มีข้อความไหนผูกกับประเภทนั้น
     typeNames: {},
+    // สี Tag ที่แก้ในหน้า Setting แต่ยังไม่อยู่ใน Sheet "Doc Types" บน Drive { รหัส: '#rrggbb' }
+    typeColors: {},
     rules: Object.fromEntries(Object.entries(HC_RULES).map(([id, r]) => [id, { on: true, sev: r.sev }]))
 };
 
@@ -107,6 +109,7 @@ function normalizeSettings(saved) {
         completeness: pick(saved.completeness, d.completeness),
         labelMap: pick(saved.labelMap, d.labelMap),
         typeNames: pick(saved.typeNames, d.typeNames),
+        typeColors: pick(saved.typeColors, d.typeColors),
         rules: d.rules
     };
     Object.keys(d.rules).forEach(id => {

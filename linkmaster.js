@@ -28,6 +28,12 @@
         Asb: 'Asbestos', Flow: 'Flow Rate', Ther: 'Thermal Performance (K-Value และ/หรือ R-Value)',
         SRI: 'SRI และ/หรือ SR', Acous: 'Acoustic Performance (STC และ/หรือ NRC)'
     };
+    // สี Tag ค่าเริ่มต้น (ทับได้ด้วย Sheet "Doc Types" ในไฟล์ Link Master / หน้า Setting) · ไม่มีสี = เทา
+    const TYPE_COLOR = {
+        CFP: '#16a34a', EPD: '#2563eb', GrCh: '#0d9488', Asb: '#6b7280', CFR: '#7c3aed',
+        SRI: '#ea580c', Ther: '#dc2626', VOC: '#db2777', Acous: '#4f46e5'
+    };
+    const DEFAULT_COLOR = '#9ca3af';
     // ข้อความในคอลัมน์ Document ของ Master (ตัวพิมพ์เล็ก) → รหัสประเภทเอกสาร
     const LABEL_TO_TYPE = {
         'epd': 'EPD', 'cfp': 'CFP', 'cfr': 'CFR', 'greenchoice': 'GrCh', 'voc': 'VOC',
@@ -40,10 +46,63 @@
     const MAP_SHEET = 'Doc Type Mapping';
     const MAP_COL = { label: 'ข้อความในแถว Document (Master)', type: 'ประเภทเอกสาร', full: 'ประเภทเอกสาร (เต็ม)' };
     const MAP_HEADERS = [MAP_COL.label, MAP_COL.type, MAP_COL.full, 'จำนวนคู่ สินค้า×Credit ที่ติ๊ก', 'จำนวนสินค้า', 'สถานะ', 'Credit ที่ใช้'];
+    // Sheet "Doc Types": 1 แถว = 1 ประเภทเอกสาร → ชื่อเต็ม + สี Tag (ใช้ร่วมกันทุกคน)
+    const TYPES_SHEET = 'Doc Types';
+    const TYPES_COL = { code: 'รหัสประเภทเอกสาร', full: 'ชื่อเต็ม', color: 'สี Tag (#RRGGBB)' };
+    const TYPES_HEADERS = [TYPES_COL.code, TYPES_COL.full, TYPES_COL.color, 'ข้อความใน Master ที่ผูกกับประเภทนี้'];
+    const HEX_RE = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i;
+    const normColor = v => {
+        const m = HEX_RE.exec(String(v == null ? '' : v).trim());
+        if (!m) return '';
+        const h = m[1].length === 3 ? m[1].split('').map(c => c + c).join('') : m[1];
+        return '#' + h.toLowerCase();
+    };
+    function readTypes(XLSX, wb) {
+        const sheet = wb && wb.Sheets && wb.Sheets[TYPES_SHEET];
+        if (!sheet || !sheet['!ref']) return null;
+        const json = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+        if (!json.length) return null;
+        const head = json[0].map(h => String(h).replace(/\s+/g, ' ').trim());
+        const iC = head.indexOf(TYPES_COL.code), iF = head.indexOf(TYPES_COL.full), iK = head.indexOf(TYPES_COL.color);
+        if (iC < 0) return null;
+        const out = new Map();
+        json.slice(1).forEach(r => {
+            const code = String(r[iC] == null ? '' : r[iC]).trim();
+            if (!code || code === '-') return;
+            out.set(code.toLowerCase(), { code, full: iF < 0 ? '' : cleanType(r[iF]), color: iK < 0 ? '' : normColor(r[iK]) });
+        });
+        return out;
+    }
+    // ทับชื่อเต็ม / สี ของประเภท (types = Map หรือ Object ของ รหัสตัวพิมพ์เล็ก → { code, full, color }) — ค่าว่าง = ไม่ทับ
+    function applyTypes(mapping, types) {
+        if (!types) return mapping;
+        const list = types instanceof Map ? [...types.values()] : Object.values(types);
+        list.forEach(t => {
+            if (!t || !t.code) return;
+            const code = [...Object.keys(mapping.full), ...Object.keys(mapping.colors)].find(c => c.toLowerCase() === t.code.toLowerCase()) || t.code;
+            if (t.full) mapping.full[code] = t.full;
+            else if (!mapping.full[code]) mapping.full[code] = code;
+            if (t.color) mapping.colors[code] = t.color;
+        });
+        return mapping;
+    }
+    const colorOf = (mapping, code) => {
+        const k = Object.keys(mapping.colors).find(c => c.toLowerCase() === String(code).toLowerCase());
+        return (k && mapping.colors[k]) || DEFAULT_COLOR;
+    };
+
     const cleanType = v => { const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); return t === '-' ? '' : t; };
 
     // อ่าน Sheet "Doc Type Mapping" → Map(ข้อความตัวพิมพ์เล็ก → { label, type, full }) · ไม่มี Sheet / ไม่มีคอลัมน์ → null
+    // + Sheet "Doc Types" (ถ้ามี) ติดไปเป็น .types
     function readMapping(XLSX, wb) {
+        const labels = readLabelSheet(XLSX, wb), types = readTypes(XLSX, wb);
+        if (!labels && !types) return null;
+        const out = labels || new Map();
+        out.types = types;
+        return out;
+    }
+    function readLabelSheet(XLSX, wb) {
         const sheet = wb && wb.Sheets && wb.Sheets[MAP_SHEET];
         if (!sheet || !sheet['!ref']) return null;
         const json = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
@@ -82,9 +141,22 @@
             if (e.type && e.full && !TYPE_FULL[e.type]) full[e.type] = e.full;
             if (e.type && !full[e.type]) full[e.type] = e.type;
         });
-        return { entries, l2t, full, types: new Set(Object.values(l2t).filter(Boolean)) };
+        const mapping = { entries, l2t, full, colors: { ...TYPE_COLOR }, types: new Set(Object.values(l2t).filter(Boolean)) };
+        layers.forEach(layer => { if (layer && layer.types) applyTypes(mapping, layer.types); }); // ชื่อเต็ม / สี จาก Sheet "Doc Types"
+        return mapping;
     }
-    const mappingSig = m => JSON.stringify([...m.entries.entries()].map(([lc, e]) => [lc, e.type, e.full]));
+    const mappingSig = m => JSON.stringify([[...m.entries.entries()].map(([lc, e]) => [lc, e.type, e.full]), m.full]);
+
+    // ชื่อเต็ม / สี ที่เปลี่ยน (ใช้แจ้งในหน้า Convert)
+    function diffTypes(before, after) {
+        const out = [];
+        const codes = new Set([...Object.keys(before.full), ...Object.keys(after.full), ...Object.keys(before.colors), ...Object.keys(after.colors)]);
+        codes.forEach(c => {
+            const f0 = before.full[c] || '', f1 = after.full[c] || '', c0 = colorOf(before, c), c1 = colorOf(after, c);
+            if ((f0 && f1 && f0 !== f1) || c0 !== c1) out.push({ code: c, fromFull: f0, toFull: f1, fromColor: c0, toColor: c1 });
+        });
+        return out;
+    }
 
     // ความต่างของการผูก 2 ชุด (ใช้แจ้งในหน้า Convert)
     function diffMapping(before, after) {
@@ -426,6 +498,19 @@
         return ws;
     }
 
+    // Sheet "Doc Types": ทุกประเภทที่รู้จัก (ค่าเริ่มต้น + ที่ผูกไว้ + extraTypes เช่นประเภทที่เพิ่มในหน้า Setting) → ชื่อเต็ม + สี
+    function typesSheet(XLSX, mapping, extraTypes) {
+        const codes = [];
+        const add = c => { if (c && !codes.some(x => x.toLowerCase() === String(c).toLowerCase())) codes.push(String(c)); };
+        Object.keys(TYPE_FULL).forEach(add);
+        Object.keys(mapping.full).forEach(add);
+        Object.keys(mapping.colors).forEach(add);
+        (extraTypes || []).forEach(add);
+        const labelsOf = c => [...mapping.entries.values()].filter(e => e.type && e.type.toLowerCase() === c.toLowerCase()).map(e => e.label).join(', ');
+        const ws = sheetFrom(XLSX, [TYPES_HEADERS].concat(codes.map(c => [c, mapping.full[c] || c, colorOf(mapping, c), labelsOf(c)])), [18, 44, 18, 60]);
+        return ws;
+    }
+
     const sheetFrom = (XLSX, aoa, widths) => { const ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true }); if (widths) ws['!cols'] = widths.map(w => ({ wch: w })); return ws; };
 
     function buSummary(rows) {
@@ -467,12 +552,16 @@
                 ['', ''],
                 ['Sheet อื่น', '"สรุปตาม BU" = เอกสารที่ต้องมี / มีแล้ว / ขาด'],
                 ['', '"Doc Type Mapping" = ข้อความ Document ใน Master → ประเภทเอกสาร · ประเภทเอกสาร "-" = ยังไม่ผูก ข้ามไว้ก่อน · แก้ได้ (เช่นใส่ Reg) แล้วอัปโหลดที่หน้า Convert → ทุกคนใช้การผูกใหม่'],
+                ['', '"Doc Types" = ชื่อเต็ม และสี Tag ของแต่ละประเภท (#RRGGBB เช่น #16a34a) · แก้แล้วอัปโหลดที่หน้า Convert'],
                 ['', '"ต้องตรวจสอบ" = แถวที่มี Link แต่เป็น Inactive อัตโนมัติ (ตรวจว่าชื่อสินค้า / การติ๊กใน Master ถูกต้องไหม)']
             ];
             XLSX.utils.book_append_sheet(wb, sheetFrom(XLSX, info, [30, 120]), 'อ่านก่อน');
         }
         XLSX.utils.book_append_sheet(wb, linkMasterSheet(XLSX, rows, soonDays), SHEET);
-        if (opts.required) XLSX.utils.book_append_sheet(wb, mappingSheet(XLSX, opts.required), MAP_SHEET);
+        if (opts.required) {
+            XLSX.utils.book_append_sheet(wb, mappingSheet(XLSX, opts.required), MAP_SHEET);
+            XLSX.utils.book_append_sheet(wb, typesSheet(XLSX, opts.required.mapping || makeMapping(), opts.extraTypes), TYPES_SHEET);
+        }
         if (opts.admin) {
             const sum = buSummary(rows);
             const tot = sum.reduce((a, s) => { Object.keys(s).forEach(k => { if (k !== 'bu') a[k] = (a[k] || 0) + s[k]; }); return a; }, {});
@@ -493,7 +582,8 @@
     }
 
     const api = {
-        SHEET, HEADERS, TYPE_FULL, LABEL_TO_TYPE, MAP_SHEET, readMapping, makeMapping, mappingSig, diffMapping, AUTO_PREFIX, AUTO_NOT_IN_MASTER, AUTO_NOT_TICKED,
+        SHEET, HEADERS, TYPE_FULL, TYPE_COLOR, DEFAULT_COLOR, LABEL_TO_TYPE, MAP_SHEET, TYPES_SHEET, readMapping, makeMapping, mappingSig, diffMapping,
+        applyTypes, colorOf, normColor, diffTypes, AUTO_PREFIX, AUTO_NOT_IN_MASTER, AUTO_NOT_TICKED,
         isAutoReason, norm, typeCode, keyOf, splitDocLabels, isTicked, hasFile, expiryOf,
         masterRows, buildRequired, readSheet, merge, patch, validate, buildWorkbook
     };

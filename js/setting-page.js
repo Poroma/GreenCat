@@ -151,7 +151,7 @@ function renderSettingPage() {
             <td><select class="doc-select" style="padding:2px 6px" data-st-prefix="${escAttr(r.p)}">${typeOptions(r.mapped)}</select></td>
         </tr>`).join('')}</tbody></table></div>`;
 
-    const labelCard = stLabelMapCard(s);
+    const labelCard = stLabelMapCard(s) + stTypesCard(s);
 
     const srcNote = !docState.loaded ? 'กำลังโหลดข้อมูล...' : `${docState.source.label} · ${docState.docs.length.toLocaleString()} เอกสาร`;
 
@@ -309,6 +309,7 @@ function toggleInList(list, value, on) {
 
 function saveSettings() {
     appSettings = normalizeSettings(cloneSettings(stDraft));
+    typeColorCache = null;
     try { localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(appSettings)); }
     catch (e) { /* storage ปิดอยู่ — ค่ายังมีผลจนกว่าจะปิดหน้า */ }
     stDraft = cloneSettings(appSettings);
@@ -369,6 +370,8 @@ elStBody.addEventListener('change', (e) => {
         }
         if (type) stDraft.allowed.prefixMap[key] = type; else delete stDraft.allowed.prefixMap[key];
     }
+    else if (ds.stTname !== undefined) { stSetTypeField(ds.stTname, 'full', t.value); }
+    else if (ds.stTcolor !== undefined) { stSetTypeField(ds.stTcolor, 'color', t.value); }
     else if (ds.stLabel !== undefined) {
         if (!stSetLabelType(ds.stLabel, t.value)) { const y = elSettingPage.scrollTop; renderSettingPage(); elSettingPage.scrollTop = y; return; }
     }
@@ -397,7 +400,7 @@ function stLabelMapCard(s) {
     }
     const fileMap = docState.lmFileMap;
     const base = LinkMaster.makeMapping(fileMap);
-    const draft = lmMapping(fileMap, s.labelMap || {});
+    const draft = lmMapping(fileMap, s.labelMap || {}, s);
     const labels = [...LinkMaster.buildRequired(masterRawRows, draft).labels.values()];
     const rows = labels.map(l => {
         const lc = l.label.toLowerCase();
@@ -428,7 +431,7 @@ function stSetLabelType(lc, value) {
     if (type === ST_NEW_TYPE) {
         type = stAskNewType(label, true);
         if (!type) return false;
-        if (!stTypeName(type, lmMapping(docState.lmFileMap, stDraft.labelMap || {}))) {
+        if (!stTypeName(type, lmMapping(docState.lmFileMap, stDraft.labelMap || {}, stDraft))) {
             const f = prompt(`ชื่อเต็มของประเภท "${type}" (แสดงในหน้าเว็บและไฟล์ Excel)`, label.replace(/\s*\(.*\)\s*$/, '') || label);
             full = f === null ? type : (f.trim() || type);
             if (full !== type) { stDraft.typeNames = stDraft.typeNames || {}; stDraft.typeNames[type] = full; }
@@ -437,9 +440,46 @@ function stSetLabelType(lc, value) {
     const base = LinkMaster.makeMapping(docState.lmFileMap).entries.get(lc);
     stDraft.labelMap = stDraft.labelMap || {};
     if (base && (base.type || '') === type && !full) delete stDraft.labelMap[lc]; // กลับเป็นค่าเดียวกับไฟล์ → ไม่ต้องจำ
-    else stDraft.labelMap[lc] = { label, type, full: full || (type ? stTypeName(type, lmMapping(docState.lmFileMap, stDraft.labelMap)) || type : '') };
+    else stDraft.labelMap[lc] = { label, type, full: full || (type ? stTypeName(type, lmMapping(docState.lmFileMap, stDraft.labelMap, stDraft)) || type : '') };
     return true;
 }
+// ---------- การ์ด "ประเภทเอกสาร — ชื่อเต็ม และสี Tag" ----------
+// ค่าที่ต่างจากไฟล์บน Drive เก็บใน stDraft.typeNames / typeColors → Export ใส่ Sheet "Doc Types" → อัปโหลดที่หน้า Convert แล้วทุกคนเห็นตาม
+function stTypesCard(s) {
+    const base = LinkMaster.makeMapping(docState.lmFileMap);         // ไฟล์บน Drive (หรือค่าเริ่มต้น)
+    const draft = lmMapping(docState.lmFileMap, s.labelMap || {}, s); // + ที่แก้ในหน้านี้
+    const codes = [];
+    const add = c => { if (c && !codes.some(x => x.toLowerCase() === String(c).toLowerCase())) codes.push(String(c)); };
+    [...Object.keys(draft.full), ...Object.keys(draft.colors), ...s.allowed.types, ...Object.keys(s.typeNames || {}), ...Object.keys(s.typeColors || {})].forEach(add);
+    const rows = codes.map(c => {
+        const color = LinkMaster.colorOf(draft, c), name = stTypeName(c, draft);
+        const pending = !!((s.typeNames || {})[c] || (s.typeColors || {})[c]);
+        return `<tr>
+            <td><span class="doc-type" style="background:${escAttr(color)}">${escAttr(c)}</span>${pending ? '<span class="st-tag pending">ยังไม่อัปโหลด</span>' : ''}</td>
+            <td><input type="text" class="doc-input" style="width:100%;min-width:200px" data-st-tname="${escAttr(c)}" value="${escAttr(name)}" placeholder="ชื่อเต็ม (ไม่ใส่ก็ได้)"></td>
+            <td style="white-space:nowrap"><input type="color" data-st-tcolor="${escAttr(c)}" value="${escAttr(color)}" title="เลือกสี" style="width:38px;height:26px;padding:0;border:1px solid #d1d5db;border-radius:6px;vertical-align:middle;cursor:pointer">
+                <span class="mono" style="font-size:0.75rem;color:#6b7280">${escAttr(color)}</span></td>
+            <td>${pending ? `<button type="button" class="btn-pill btn-pill-gray" data-st-treset="${escAttr(c)}" title="กลับเป็นค่าในไฟล์บน Drive">ค่าเดิม</button>` : ''}</td>
+        </tr>`;
+    }).join('');
+    void base;
+    return `<div class="st-card">
+        <h2>ประเภทเอกสาร — ชื่อเต็ม และสี Tag</h2>
+        <div class="desc">เปลี่ยนสีกดที่ช่องสี · แก้ชื่อเต็มแล้วกด "บันทึก" → เห็นผลในเบราว์เซอร์นี้ทันที · คนอื่นเห็นหลัง <b>Export Link Master → อัปโหลดที่หน้า Convert</b> (เก็บใน Sheet "Doc Types")
+            <br>แก้ใน Excel ได้เหมือนกัน: Sheet "Doc Types" คอลัมน์ ชื่อเต็ม / สี Tag (#RRGGBB)</div>
+        <div class="st-scroll" style="max-height:360px"><table class="st-table"><thead><tr><th>Tag</th><th>ชื่อเต็ม</th><th>สี</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    </div>`;
+}
+// ตั้งชื่อเต็ม / สี — ถ้าตรงกับไฟล์บน Drive ไม่ต้องจำ
+function stSetTypeField(code, field, value) {
+    const base = LinkMaster.makeMapping(docState.lmFileMap);
+    const key = field === 'color' ? 'typeColors' : 'typeNames';
+    stDraft[key] = stDraft[key] || {};
+    const v = field === 'color' ? LinkMaster.normColor(value) : String(value || '').trim();
+    const baseV = field === 'color' ? LinkMaster.colorOf(base, code) : (base.full[code] && base.full[code] !== code ? base.full[code] : '');
+    if (!v || v === baseV) delete stDraft[key][code]; else stDraft[key][code] = v;
+}
+
 // ชื่อเต็มของประเภท: จากการผูกที่ใช้อยู่ → ที่จำไว้ตอนเพิ่มประเภทเอง ('' = ไม่มีชื่อเต็ม)
 function stTypeName(t, mapping) {
     const f = mapping.full[t];
@@ -492,6 +532,9 @@ elStBody.addEventListener('click', (e) => {
     } else if (ds.stPartDel !== undefined) {
         if (stDraft.fileName.parts.length <= 1) return;
         stDraft.fileName.parts.splice(+ds.stPartDel, 1);
+    } else if (ds.stTreset !== undefined) {
+        if (stDraft.typeNames) delete stDraft.typeNames[ds.stTreset];
+        if (stDraft.typeColors) delete stDraft.typeColors[ds.stTreset];
     } else if (ds.stAcceptAll) {
         const found = detectValues(docState.docs, stDraft)[ds.stAcceptAll];
         found.forEach((_, v) => toggleInList(stDraft.allowed[ds.stAcceptAll], v, true));
