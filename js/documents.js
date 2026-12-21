@@ -201,7 +201,7 @@ function docsFromLinkMaster(lmRows, fileMap) {
         docs.push(makeDoc({
             typeCode: r.type, typeFull: r.typeFull, bu: r.bu, group: r.product,
             sku: r.sku, greenCode: r.greenCode, nameTH: r.nameTH, nameEN: r.nameEN,
-            remark: r.remark, docName: r.file || r.url, url: r.url, row: r.excelRow,
+            remark: r.remark, docName: r.file || LinkMaster.fileFromUrl(r.url) || r.url, url: r.url, // ไม่มีชื่อไฟล์ → ชื่อจากท้าย URL row: r.excelRow,
             raw: { docName: raw.rawFile || r.url || '', group: raw.rawProduct || r.product, nameTH: raw.rawNameTH || r.nameTH || '' }
         }));
     });

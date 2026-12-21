@@ -305,24 +305,30 @@
         const col = name => { const i = headers.indexOf(name); return i < 0 ? -1 : range.s.c + i; };
         const C = {};
         HEADERS.forEach(h => { C[h] = col(h); });
+        // ฟอร์ม Directory / Product Mapping ไม่มีคอลัมน์ "ชื่อไฟล์" → ใช้ข้อความในช่อง "Link*" (ชื่อไฟล์ + Hyperlink) ก่อน แล้วค่อย "ชื่อเอกสาร"
+        //   (Link เป็นหลัก เพราะคอลัมน์ ชื่อเอกสาร ในไฟล์เดิมบางแถวเลื่อนไม่ตรง)
+        const fileCols = C['ชื่อไฟล์'] >= 0 ? [C['ชื่อไฟล์']]
+            : [headers.findIndex(h => /^link\b/i.test(h)), headers.indexOf('ชื่อเอกสาร')].filter(i => i >= 0).map(i => range.s.c + i);
+        const fileAt = r => { const c = fileCols.find(c => str(r, c)); return c === undefined ? -1 : c; };
         const missingCols = ['Products', 'ประเภทเอกสาร'].filter(h => C[h] < 0);
-        if (C['ชื่อไฟล์'] < 0 && C['URL'] < 0) missingCols.push('ชื่อไฟล์ / URL');
+        if (!fileCols.length && C['URL'] < 0) missingCols.push('ชื่อไฟล์ / URL');
         if (missingCols.length) throw new Error(`Sheet "${SHEET}" ไม่มีคอลัมน์ ${missingCols.join(', ')} — ตรวจหัวคอลัมน์ (แถวแรก หรือแถวหัวตารางใน 10 แถวแรก)`);
         const rows = [];
         for (let r = headRow + 1; r <= range.e.r; r++) {
             const g = h => str(r, C[h]);
-            const any = HEADERS.some(h => h !== 'สถานะเอกสาร' && h !== 'Key' && g(h));
+            const fc = fileAt(r);
+            const any = fc >= 0 || HEADERS.some(h => h !== 'สถานะเอกสาร' && h !== 'Key' && g(h));
             if (!any) continue;
             // URL: ข้อความ http ในช่อง URL ก่อน (Excel ไม่เปลี่ยน Hyperlink เดิมเมื่อพิมพ์ทับ) → Hyperlink ในช่อง URL → Hyperlink ที่ชื่อไฟล์
             const urlText = g('URL');
-            const url = (isUrl(urlText) ? urlText : '') || link(r, C['URL']) || link(r, C['ชื่อไฟล์']);
+            const url = (isUrl(urlText) ? urlText : '') || link(r, C['URL']) || fileCols.map(c => link(r, c)).find(Boolean) || '';
             rows.push({
                 excelRow: r + 1,
                 status: g('สถานะ'), bu: g('BU'), group: g('Product Group'), cat: g('Category'), product: g('Products'),
                 rawProduct: rawStr(r, C['Products']), type: typeCode(g('ประเภทเอกสาร')), rawType: g('ประเภทเอกสาร'),
                 typeFull: g('ประเภทเอกสาร (เต็ม)'), credits: g('ต้องใช้กับ (Credit)'),
                 sku: g('SKU Mat Code'), greenCode: g('Green Cat. Code'), nameTH: g('[TH] Display Name'), nameEN: g('[EN] Display Name'),
-                rawNameTH: rawStr(r, C['[TH] Display Name']), file: g('ชื่อไฟล์'), rawFile: rawStr(r, C['ชื่อไฟล์']),
+                rawNameTH: rawStr(r, C['[TH] Display Name']), file: fc < 0 ? '' : str(r, fc), rawFile: fc < 0 ? '' : rawStr(r, fc),
                 url, urlText, expiry: dateAt(r, C['วันหมดอายุ']), reason: g('เหตุผลที่ Inactive'), remark: g('หมายเหตุ')
             });
         }
@@ -331,6 +337,12 @@
     }
 
     const hasFile = r => !!(r.file || r.url);
+    // ชื่อไฟล์จากท้าย URL (เช่น SharePoint .../CFP_SCG%20Low%20Carbon.pdf?d=...) — ใช้เมื่อแถวไม่มีชื่อไฟล์ · ไม่มีนามสกุลไฟล์ = ''
+    function fileFromUrl(url) {
+        const m = /\/([^\/?#]+\.[A-Za-z0-9]{2,5})(?:[?#]|$)/.exec(String(url || ''));
+        if (!m) return '';
+        try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+    }
 
     // รวม Master (สิ่งที่ต้องมี) + Link Master (Link / สถานะที่คนกรอก) → แถวที่ใช้จริง
     function merge(required, lmRows) {
@@ -464,7 +476,7 @@
     // ---------- สร้างไฟล์ Excel ----------
     const EXP_RE = /Exp(\d{4})(\d{2})(\d{2})/i;
     function expiryOf(r) {
-        const m = EXP_RE.exec(r.file || '');
+        const m = EXP_RE.exec(r.file || fileFromUrl(r.url));
         if (m) { const d = new Date(+m[1], +m[2] - 1, +m[3]); if (d.getMonth() === +m[2] - 1) return d; }
         return r.expiry || null;
     }
@@ -606,7 +618,7 @@
     const api = {
         SHEET, HEADERS, TYPE_FULL, TYPE_COLOR, DEFAULT_COLOR, LABEL_TO_TYPE, MAP_SHEET, TYPES_SHEET, readMapping, makeMapping, mappingSig, diffMapping,
         applyTypes, colorOf, normColor, diffTypes, AUTO_PREFIX, AUTO_NOT_IN_MASTER, AUTO_NOT_TICKED,
-        isAutoReason, norm, typeCode, keyOf, splitDocLabels, isTicked, hasFile, expiryOf,
+        isAutoReason, norm, typeCode, keyOf, splitDocLabels, isTicked, hasFile, fileFromUrl, expiryOf,
         masterRows, buildRequired, readSheet, merge, patch, validate, buildWorkbook
     };
     root.LinkMaster = api;
