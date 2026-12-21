@@ -279,16 +279,37 @@
             const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(cell.v).trim());
             return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
         };
-        const headers = [];
-        for (let c = range.s.c; c <= range.e.c; c++) headers.push(str(range.s.r, c).replace(/\s+/g, ' '));
+        // หัวคอลัมน์ของแถว r — รองรับฟอร์ม "SCG Green Products Directory" (Sheet "Link เอกสาร") ด้วย:
+        //   "Group Name (Products)*" = Products · คอลัมน์ไม่มีหัวที่อยู่ซ้ายของ "ประเภทเอกสาร*" = รหัสประเภทเอกสาร
+        //   (ถ้าไม่มีคอลัมน์นั้น ใช้ชื่อเต็มใน "ประเภทเอกสาร*" แทน — typeCode แปลงเป็นรหัสให้)
+        const headersAt = r => {
+            const hs = [];
+            for (let c = range.s.c; c <= range.e.c; c++) hs.push(str(r, c).replace(/\s+/g, ' '));
+            if (!hs.includes('Products')) {
+                const i = hs.findIndex(h => /^group name \(products\)/i.test(h));
+                if (i >= 0) hs[i] = 'Products';
+            }
+            if (!hs.includes('ประเภทเอกสาร')) {
+                const i = hs.indexOf('ประเภทเอกสาร*');
+                if (i > 0 && !hs[i - 1]) hs[i - 1] = 'ประเภทเอกสาร';
+                else if (i >= 0) hs[i] = 'ประเภทเอกสาร';
+            }
+            return hs;
+        };
+        // แถวหัวคอลัมน์: แถวแรกที่มีทั้ง Products และ ประเภทเอกสาร ใน 10 แถวแรก (ฟอร์ม Directory มีแถว "* ข้อมูลที่จำเป็นต้องกรอก" อยู่บนสุด)
+        let headRow = range.s.r, headers = headersAt(headRow);
+        for (let r = range.s.r; r <= Math.min(range.s.r + 9, range.e.r); r++) {
+            const hs = headersAt(r);
+            if (hs.includes('Products') && hs.includes('ประเภทเอกสาร')) { headRow = r; headers = hs; break; }
+        }
         const col = name => { const i = headers.indexOf(name); return i < 0 ? -1 : range.s.c + i; };
         const C = {};
         HEADERS.forEach(h => { C[h] = col(h); });
         const missingCols = ['Products', 'ประเภทเอกสาร'].filter(h => C[h] < 0);
         if (C['ชื่อไฟล์'] < 0 && C['URL'] < 0) missingCols.push('ชื่อไฟล์ / URL');
-        if (missingCols.length) throw new Error(`Sheet "${SHEET}" ไม่มีคอลัมน์ ${missingCols.join(', ')} — ตรวจหัวคอลัมน์แถวแรก`);
+        if (missingCols.length) throw new Error(`Sheet "${SHEET}" ไม่มีคอลัมน์ ${missingCols.join(', ')} — ตรวจหัวคอลัมน์ (แถวแรก หรือแถวหัวตารางใน 10 แถวแรก)`);
         const rows = [];
-        for (let r = range.s.r + 1; r <= range.e.r; r++) {
+        for (let r = headRow + 1; r <= range.e.r; r++) {
             const g = h => str(r, C[h]);
             const any = HEADERS.some(h => h !== 'สถานะเอกสาร' && h !== 'Key' && g(h));
             if (!any) continue;
@@ -376,7 +397,7 @@
     function patch(driveRows, uploadRows) {
         const upKeys = new Set(uploadRows.filter(r => clean(r.product) && clean(r.type)).map(r => keyOf(r.product, r.type)));
         const kept = driveRows.filter(r => !upKeys.has(keyOf(r.product, r.type)));
-        return { rows: kept.concat(uploadRows), keys: upKeys };
+        return { rows: kept.concat(uploadRows.filter(r => clean(r.product))), keys: upKeys }; // แถวไม่มีชื่อสินค้า = ข้าม
     }
 
     // ตรวจไฟล์อัปโหลดก่อนบันทึก → errors (บันทึกไม่ได้) / warnings (บันทึกได้ แต่ต้องยืนยัน)
@@ -387,7 +408,8 @@
         const isKnown = t => known.some(k => k.toLowerCase() === String(t).toLowerCase());
         const seen = new Map();
         uploadRows.forEach(r => {
-            if (!clean(r.product)) errors.push(`${at(r)}: ช่อง Products ว่าง`);
+            // ไม่มีชื่อสินค้า = ผูกกับสินค้าไม่ได้ → เตือน แล้วข้ามแถวนี้ตอนบันทึก (ไม่ตรวจอย่างอื่นของแถวนี้)
+            if (!clean(r.product)) { warnings.push(`${at(r)}: ช่อง Products ว่าง → ข้าม ไม่บันทึกแถวนี้${r.file || r.url ? ` (ไฟล์ "${r.file || r.url}")` : ''}`); return; }
             if (!clean(r.rawType)) errors.push(`${at(r)}: ช่องประเภทเอกสารว่าง`);
             else if (!isKnown(r.type)) warnings.push(`${at(r)}: ประเภทเอกสาร "${r.rawType}" ไม่อยู่ในรายการ (${known.join(', ')}) — ถ้าเป็นประเภทใหม่ ให้ผูกใน Sheet "${MAP_SHEET}" ก่อน`);
             if (r.status && !/^(active|inactive)$/i.test(r.status)) errors.push(`${at(r)}: สถานะ "${r.status}" ต้องเป็น Active หรือ Inactive`);
