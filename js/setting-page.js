@@ -451,15 +451,20 @@ function stTypesCard(s) {
     const codes = [];
     const add = c => { if (c && !codes.some(x => x.toLowerCase() === String(c).toLowerCase())) codes.push(String(c)); };
     [...Object.keys(draft.full), ...Object.keys(draft.colors), ...s.allowed.types, ...Object.keys(s.typeNames || {}), ...Object.keys(s.typeColors || {})].forEach(add);
+    // ประเภทที่มีแค่ในเบราว์เซอร์นี้: ไม่อยู่ในไฟล์ ไม่มีข้อความ Master ผูก และไม่มีเอกสารใช้ → ให้ลบทิ้งได้
+    const inFile = new Set([...Object.keys(base.full), ...Object.keys(base.colors)].map(x => x.toLowerCase()));
+    const used = new Set([...draft.entries.values()].map(e => String(e.type || '').toLowerCase()));
+    [...detectValues(docState.docs, s).types.keys()].forEach(k => used.add(k.toLowerCase()));
     const rows = codes.map(c => {
         const color = LinkMaster.colorOf(draft, c), name = stTypeName(c, draft);
         const pending = !!((s.typeNames || {})[c] || (s.typeColors || {})[c]);
+        const localOnly = !inFile.has(c.toLowerCase()) && !used.has(c.toLowerCase());
         return `<tr>
-            <td><span class="doc-type" style="background:${escAttr(color)}">${escAttr(c)}</span>${pending ? '<span class="st-tag pending">ยังไม่อัปโหลด</span>' : ''}</td>
+            <td><span class="doc-type" style="background:${escAttr(color)}">${escAttr(c)}</span>${pending ? '<span class="st-tag pending">ยังไม่อัปโหลด</span>' : ''}${localOnly ? '<span class="st-tag missing" title="ไม่มีในไฟล์ Link Master ไม่มีข้อความ Master ผูก และไม่มีเอกสารใช้">ไม่ได้ใช้</span>' : ''}</td>
             <td><input type="text" class="doc-input" style="width:100%;min-width:200px" data-st-tname="${escAttr(c)}" value="${escAttr(name)}" placeholder="ชื่อเต็ม (ไม่ใส่ก็ได้)"></td>
             <td style="white-space:nowrap"><input type="color" data-st-tcolor="${escAttr(c)}" value="${escAttr(color)}" title="เลือกสี" style="width:38px;height:26px;padding:0;border:1px solid #d1d5db;border-radius:6px;vertical-align:middle;cursor:pointer">
                 <span class="mono" style="font-size:0.75rem;color:#6b7280">${escAttr(color)}</span></td>
-            <td>${pending ? `<button type="button" class="btn-pill btn-pill-gray" data-st-treset="${escAttr(c)}" title="กลับเป็นค่าในไฟล์บน Drive">ค่าเดิม</button>` : ''}</td>
+            <td style="white-space:nowrap">${pending && !localOnly ? `<button type="button" class="btn-pill btn-pill-gray" data-st-treset="${escAttr(c)}" title="กลับเป็นค่าในไฟล์บน Drive">ค่าเดิม</button>` : ''}${localOnly ? `<button type="button" class="btn-pill btn-pill-gray" data-st-tdel="${escAttr(c)}" title="ลบประเภทนี้ออกจากรายการ (แล้วกดบันทึก)">ลบ</button>` : ''}</td>
         </tr>`;
     }).join('');
     void base;
@@ -535,6 +540,13 @@ elStBody.addEventListener('click', (e) => {
     } else if (ds.stTreset !== undefined) {
         if (stDraft.typeNames) delete stDraft.typeNames[ds.stTreset];
         if (stDraft.typeColors) delete stDraft.typeColors[ds.stTreset];
+    } else if (ds.stTdel !== undefined) {
+        const lc = ds.stTdel.toLowerCase(), same = x => String(x).toLowerCase() === lc;
+        stDraft.allowed.types = stDraft.allowed.types.filter(x => !same(x));
+        Object.keys(stDraft.allowed.prefixMap).forEach(p => { if (same(stDraft.allowed.prefixMap[p])) delete stDraft.allowed.prefixMap[p]; });
+        stDraft.expiry.requiredFor = stDraft.expiry.requiredFor.filter(x => !same(x));
+        Object.keys(stDraft.completeness.requiredDocs).forEach(k => { stDraft.completeness.requiredDocs[k] = stDraft.completeness.requiredDocs[k].filter(x => !same(x)); });
+        ['typeNames', 'typeColors'].forEach(key => Object.keys(stDraft[key] || {}).forEach(k => { if (same(k)) delete stDraft[key][k]; }));
     } else if (ds.stAcceptAll) {
         const found = detectValues(docState.docs, stDraft)[ds.stAcceptAll];
         found.forEach((_, v) => toggleInList(stDraft.allowed[ds.stAcceptAll], v, true));
